@@ -59,7 +59,7 @@ namespace neo {
 		ServiceLocator<JobSystem>::set();
 		ServiceLocator<JobSystem>::ref().init();
 
-		ServiceLocator<Renderer>::set(4, 4);
+		ServiceLocator<Renderer>::set(4, 6);
 
 		{
 			NEO_ASSERT(mWindow.init("", ServiceLocator<Renderer>::ref().getDetails()) == 0, "Failed initializing Window");
