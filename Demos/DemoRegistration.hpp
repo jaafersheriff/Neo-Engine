@@ -4,6 +4,7 @@
  #include "Cornell/Cornell.hpp"
  #include "DrawStress/DrawStress.hpp"
  #include "Fireworks/FireworkDemo.hpp"
+ #include "GPUDriven/GPUDriven.hpp"
  #include "NormalVisualizer/NormalVisualizer.hpp"
  #include "DeferredPBR/DeferredPBR.hpp"
 
@@ -19,6 +20,7 @@ static std::vector<neo::IDemo*> sDemos = {
 	new Fireworks::Demo(),
 	new Cornell::Demo(),
 	new DrawStress::Demo(),
+	new GPUDriven::Demo(),
 	new NormalVisualizer::Demo(),
 };
 
