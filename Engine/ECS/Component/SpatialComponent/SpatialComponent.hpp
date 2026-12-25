@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 
+#include <utility>
+
 namespace neo {
 
 	struct SpatialComponent : public Component, public Orientable {
@@ -39,6 +41,10 @@ namespace neo {
 			const glm::mat3& getNormalMatrix() const;
 			const glm::mat4& getView() const;
 
+			// TEMPORARY - true if the transform was written since the last call, and resets it
+			// Supports a single caller: GPUDriven::CollectObjectUpdatesSystem, which explains the long-term plan
+			bool consumeChanged() { return std::exchange(mChanged, false); }
+
 		private:
 			glm::vec3 mPosition{ 0.f, 0.f, 0.f };
 			glm::vec3 mScale{ 1.f, 1.f, 1.f };
@@ -52,6 +58,7 @@ namespace neo {
 			mutable bool mModelMatrixDirty;
 			mutable bool mNormalMatrixDirty;
 			mutable bool mViewMatDirty;
+			bool mChanged = true;
 	};
 
 };

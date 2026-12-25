@@ -1,11 +1,14 @@
 #include "GPUDriven.hpp"
+#include "CollectObjectUpdatesSystem.hpp"
 #include "DrawCommand.hpp"
 #include "DrawObjects.hpp"
 #include "GPUDrivenParamsComponent.hpp"
 #include "GPUSceneComponent.hpp"
 #include "ObjectData.hpp"
 #include "ObjectSlotComponent.hpp"
+#include "ObjectUpdate.hpp"
 #include "PackedGeometry.hpp"
+#include "ScatterObjects.hpp"
 #include "Engine/Engine.hpp"
 
 #include "ECS/ECS.hpp"
@@ -143,11 +146,7 @@ namespace GPUDriven {
 
 		// Snapshots every object entity into GPU buffers, and gives each one an ObjectSlotComponent
 		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
-		//
-		// TEMPORARY - transforms are only read here, so anything that moves afterwards is stale until the box is toggled
-		// 3b fixes that with a changed flag on SpatialComponent, a system that collects the changed objects, and a
-		// compute pass that scatters their new matrices into mObjects
-		// Long term, a revamped Messenger should deliver transform changes instead of that flag and its per-frame scan
+		// Anything that moves afterwards is handled by CollectObjectUpdatesSystem and scatterObjects
 		GPUSceneComponent _loadScene(ECS& ecs, const ResourceManagers& resourceManagers) {
 			const auto [mesh, meshRanges] = _loadSharedMesh(resourceManagers);
 
@@ -185,6 +184,13 @@ namespace GPUDriven {
 			commandDetails.mByteSize = static_cast<uint32_t>(commands.size() * sizeof(DrawCommand));
 			commandDetails.mData = reinterpret_cast<const uint8_t*>(commands.data());
 			scene.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Commands"), commandDetails);
+
+			// Overwritten every frame. Sized for the worst case, where every object moves
+			const std::vector<ObjectUpdate> updates(objects.size());
+			ShaderBufferLoadDetails updateDetails;
+			updateDetails.mByteSize = static_cast<uint32_t>(updates.size() * sizeof(ObjectUpdate));
+			updateDetails.mData = reinterpret_cast<const uint8_t*>(updates.data());
+			scene.mUpdateBuffer = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), updateDetails);
 
 			return scene;
 		}
@@ -231,6 +237,7 @@ namespace GPUDriven {
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
 		ecs.addSystem<RotationSystem>();
+		ecs.addSystem<CollectObjectUpdatesSystem>(); // Last, after everything that moves objects
 	}
 
 	void Demo::render(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const ECS& ecs, const TextureHandle& outputColor, const TextureHandle& outputDepth) {
@@ -251,6 +258,7 @@ namespace GPUDriven {
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
 		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
 		if (params.mGPUDriven && ecs.has<GPUSceneComponent>()) {
+			scatterObjects(renderPasses);
 			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
@@ -271,6 +279,7 @@ namespace GPUDriven {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
+						resourceManagers.mShaderBufferManager.discard(scene.mUpdateBuffer);
 						ecs.removeEntity(entity);
 					}
 					// Slots mean nothing without the buffer they point into
@@ -282,7 +291,9 @@ namespace GPUDriven {
 			}
 		}
 		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
-			ImGui::Text("Commands: %u", std::get<1>(*sceneView).mNumCommands);
+			const auto& scene = std::get<1>(*sceneView);
+			ImGui::Text("Commands: %u", scene.mNumCommands);
+			ImGui::Text("Moved: %u", scene.mUpdates ? static_cast<uint32_t>(scene.mUpdates->size()) : 0);
 		}
 	}
 }

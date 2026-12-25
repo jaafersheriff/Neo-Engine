@@ -50,6 +50,7 @@ namespace neo {
 
 		mPosition += delta;
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
 	}
@@ -61,6 +62,7 @@ namespace neo {
 
 		mScale *= glm::clamp(factor, glm::vec3(0.f), factor);
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -69,6 +71,7 @@ namespace neo {
 	void SpatialComponent::rotate(const glm::mat3 & mat) {
 		Orientable::rotate(mat);
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -81,6 +84,7 @@ namespace neo {
 
 		mPosition = loc;
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
 	}
@@ -92,6 +96,7 @@ namespace neo {
 
 		this->mScale = scale;
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -104,6 +109,7 @@ namespace neo {
 	void SpatialComponent::setOrientation(const glm::mat3 & orient) {
 		Orientable::setOrientation(orient);
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -113,6 +119,7 @@ namespace neo {
 		Orientable::setOrientation(glm::mat3(mat));
 		setPosition(glm::vec3(mat[3][0], mat[3][1], mat[3][2]));
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -121,6 +128,7 @@ namespace neo {
 	void SpatialComponent::setUVW(const glm::vec3 & u, const glm::vec3 & v, const glm::vec3 & w) {
 		Orientable::setUVW(u, v, w);
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 		mViewMatDirty = true;
 		// Messenger::sendMessage<SpatialChangeMessage>(&mEntity, *this);
@@ -128,6 +136,7 @@ namespace neo {
 
 	void SpatialComponent::setDirty() {
 		mModelMatrixDirty = true;
+		mChanged = true;
 		mNormalMatrixDirty = true;
 	}
 		

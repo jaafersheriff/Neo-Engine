@@ -1,11 +1,7 @@
 layout(location = 0) in vec3 vertPos;
 layout(location = 1) in vec3 vertNor;
 
-// Matches ObjectData.hpp
-struct ObjectData {
-    mat4 M;
-    vec4 albedo;
-};
+#include "gpudriven/objectData.glsl"
 
 layout(std430, binding = 0) readonly buffer Objects {
 	ObjectData objects[];

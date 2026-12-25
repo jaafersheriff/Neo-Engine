@@ -1,0 +1,29 @@
+#include "gpudriven/objectData.glsl"
+
+// Matches ObjectUpdate.hpp
+struct ObjectUpdate {
+	mat4 M;
+	uint slot; // std430 pads the struct to 80 bytes
+};
+
+layout(std430, binding = 0) readonly buffer Updates {
+	ObjectUpdate updates[];
+};
+
+layout(std430, binding = 1) writeonly buffer Objects {
+	ObjectData objects[];
+};
+
+uniform uint numUpdates;
+
+layout(local_size_x = 64) in; // Must match kGroupSize in ScatterObjects.cpp
+
+void main() {
+	uint index = gl_GlobalInvocationID.x;
+	if (index >= numUpdates) {
+		return;
+	}
+
+	objects[updates[index].slot].M = updates[index].M;
+	// TODO - ignore albedo, assuming it's unchanging. But ImGui could change it....
+}
