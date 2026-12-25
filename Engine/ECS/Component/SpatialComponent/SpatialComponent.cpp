@@ -116,7 +116,10 @@ namespace neo {
 	}
 
 	void SpatialComponent::setModelMatrix(const glm::mat4& mat) {
-		Orientable::setOrientation(glm::mat3(mat));
+		// Split the scale from the rotation, otherwise _detModelMatrix applies the old mScale on top. Shear is lost
+		const glm::mat3 rotationScale(mat);
+		mScale = glm::vec3(glm::length(rotationScale[0]), glm::length(rotationScale[1]), glm::length(rotationScale[2]));
+		Orientable::setOrientation(glm::mat3(rotationScale[0] / mScale.x, rotationScale[1] / mScale.y, rotationScale[2] / mScale.z));
 		setPosition(glm::vec3(mat[3][0], mat[3][1], mat[3][2]));
 		mModelMatrixDirty = true;
 		mChanged = true;

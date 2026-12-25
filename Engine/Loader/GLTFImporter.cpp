@@ -276,7 +276,7 @@ namespace {
 				builder.mFormat.mWrap.mS = _translateTinyGltfWrap(sampler.wrapS);
 			}
 			if (sampler.wrapT > -1) {
-				builder.mFormat.mWrap.mT = builder.mFormat.mWrap.mR = _translateTinyGltfWrap(sampler.wrapS);
+				builder.mFormat.mWrap.mT = builder.mFormat.mWrap.mR = _translateTinyGltfWrap(sampler.wrapT);
 			}
 		}
 
@@ -346,7 +346,7 @@ namespace {
 		};
 	}
 
-	std::vector<neo::GLTFImporter::MeshNode> _processMeshNode(const char* path, const int nodeID, neo::ResourceManagers& resourceManagers, const tinygltf::Model& model, const tinygltf::Node& node, const neo::SpatialComponent& nodeSpatial) {
+	std::vector<neo::GLTFImporter::MeshNode> _processMeshNode(const char* path, neo::ResourceManagers& resourceManagers, const tinygltf::Model& model, const tinygltf::Node& node, const neo::SpatialComponent& nodeSpatial) {
 		using namespace neo;
 		TRACY_ZONE();
 
@@ -379,8 +379,8 @@ namespace {
 				builder.mElementBuffer = {
 					static_cast<uint32_t>(accessor.count),
 					_translateTinyGltfComponentType(accessor.componentType),
-					static_cast<uint32_t>(bufferView.byteLength),
-					// TODO - this offset math might be bad
+					// Only this accessor's indices. Many meshes can share one buffer view
+					static_cast<uint32_t>(accessor.count * tinygltf::GetComponentSizeInBytes(accessor.componentType)),
 					static_cast<const uint8_t*>(buffer.data.data()) + bufferView.byteOffset + accessor.byteOffset
 				};
 			}
@@ -415,32 +415,31 @@ namespace {
 				const auto& bufferView = model.bufferViews[accessor.bufferView];
 				const auto& buffer = model.buffers[bufferView.buffer];
 
-				// TODO : this is duplicating vertex data. Would be better to split glBufferData from glVertexAttribPointer
+				// Only this accessor's vertices, from its first byte to its last. Many meshes can share one buffer view
+				const uint32_t components = static_cast<uint32_t>(tinygltf::GetNumComponentsInType(accessor.type));
+				const uint32_t vertexSize = components * static_cast<uint32_t>(tinygltf::GetComponentSizeInBytes(accessor.componentType));
+				const uint32_t stride = static_cast<uint32_t>(accessor.ByteStride(bufferView));
+				const uint32_t vertexCount = static_cast<uint32_t>(accessor.count);
+
+				// TODO : this is duplicating vertex data when attributes are interleaved. Would be better to split glBufferData from glVertexAttribPointer
 				builder.mVertexBuffers[vertexType] = {
-					static_cast<uint32_t>(tinygltf::GetNumComponentsInType(accessor.type)),
-					static_cast<uint32_t>(accessor.ByteStride(bufferView)),
+					components,
+					stride,
 					_translateTinyGltfComponentType(accessor.componentType),
 					accessor.normalized,
-					static_cast<uint32_t>(accessor.count),
-					static_cast<uint32_t>(accessor.byteOffset),
-					static_cast<uint32_t>(bufferView.byteLength),
-					static_cast<const uint8_t*>(buffer.data.data()) + bufferView.byteOffset
+					vertexCount * components, // In components, not vertices, same as MeshGenerator
+					0,
+					(vertexCount - 1) * stride + vertexSize,
+					static_cast<const uint8_t*>(buffer.data.data()) + bufferView.byteOffset + accessor.byteOffset
 				};
 			}
 
-			std::string name;
-			if (!model.meshes[node.mesh].name.empty()) {
-				name = model.meshes[node.mesh].name;
-			}
-			else {
-				std::stringstream ss;
-				ss << path << "_";
-				ss << nodeID << "_";
-				ss << i;
-				name = ss.str();
-			}
-			NEO_LOG_I("Loaded mesh %s", name.c_str());
-			outNode.mMeshHandle = resourceManagers.mMeshManager.asyncLoad(HashedString(name.c_str()), builder);
+			// Keyed on indices, because glTF names don't have to be unique. Nodes that share a mesh share the handle
+			const std::string key = std::string(path) + "_Mesh" + std::to_string(node.mesh) + "_Primitive" + std::to_string(i);
+			const std::string& meshName = model.meshes[node.mesh].name;
+			const std::string debugName = meshName.empty() ? key : meshName + " (" + key + ")";
+			NEO_LOG_I("Loaded mesh %s", debugName.c_str());
+			outNode.mMeshHandle = resourceManagers.mMeshManager.asyncLoad(MeshHandle(HashedString(key.c_str())), builder, debugName);
 
 			if (gltfMesh.material > -1) {
 				auto& material = model.materials[gltfMesh.material];
@@ -569,7 +568,7 @@ namespace {
 			cameraNodeOperator(ecs, _processCameraNode(model, node, nodeSpatial));
 		}
 		else if (node.mesh > -1) {
-			for (const GLTFImporter::MeshNode& mesh : _processMeshNode(path, nodeID, resourceManagers, model, node, nodeSpatial)) {
+			for (const GLTFImporter::MeshNode& mesh : _processMeshNode(path, resourceManagers, model, node, nodeSpatial)) {
 				TRACY_ZONEN("MeshNodeOp");
 				meshNodeOperator(ecs, mesh);
 			}

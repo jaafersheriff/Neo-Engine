@@ -262,7 +262,7 @@ namespace DeferredPBR {
 					.attachComponent<DeferredPBRRenderComponent>()
 				));
 			});
-		Loader::loadGltfScene(ecs, resourceManagers, "Sponza/Sponza.gltf", glm::scale(glm::mat4(1.f), glm::vec3(200.f)),
+		Loader::loadGltfScene(ecs, resourceManagers, "Sponza/Sponza.gltf", glm::scale(glm::mat4(1.f), glm::vec3(1.6f)),
 			[](ECS& ecs, const GLTFImporter::MeshNode& node) {
 				ECS::EntityBuilder builder;
 				if (!node.mName.empty()) {
