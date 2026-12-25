@@ -76,17 +76,31 @@ namespace GPUDriven {
 		}
 
 		/* A static grid. Nothing is random, so every run renders the same image */
+		// Every object exists twice until 2d: as an ECS entity, and in mObjects
+		mObjects.clear();
+		mObjectMeshes.clear();
 		constexpr float kGridCenter = (kGridSize - 1) / 2.f;
 		for (int z = 0; z < kGridSize; z++) {
 			for (int y = 0; y < kGridSize; y++) {
 				for (int x = 0; x < kGridSize; x++) {
 					const glm::vec3 cell(x, y, z);
+					const int meshIndex = (x + y + z) % kNumMeshes;
 
+					// CPU draws
+					const SpatialComponent spatial((cell - kGridCenter) * kGridSpacing);
 					MaterialComponent material;
 					material.mAlbedoColor = glm::vec4(0.2f + 0.8f * cell / static_cast<float>(kGridSize - 1), 1.f);
+
+					// GPU driven draws
+					mObjects.push_back(ObjectData{
+						spatial.getModelMatrix(),
+						material.mAlbedoColor
+					});
+					mObjectMeshes.push_back(static_cast<uint32_t>(meshIndex));
+
 					ecs.submitEntity(std::move(ECS::EntityBuilder{}
-						.attachComponent<SpatialComponent>((cell - kGridCenter) * kGridSpacing)
-						.attachComponent<MeshComponent>(HashedString(kMeshNames[(x + y + z) % kNumMeshes]))
+						.attachComponent<SpatialComponent>(spatial)
+						.attachComponent<MeshComponent>(HashedString(kMeshNames[meshIndex]))
 						.attachComponent<PhongRenderComponent>()
 						.attachComponent<OpaqueComponent>()
 						.attachComponent<MaterialComponent>(material)
@@ -114,8 +128,12 @@ namespace GPUDriven {
 
 		auto viewport = std::get<1>(*ecs.cGetComponent<ViewportDetailsComponent>());
 
-		if (std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>()).mPreviewSharedGeometry) {
+		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
+		if (params.mPreviewSharedGeometry) {
 			_drawSharedGeometryPreview(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
+		}
+		else if (params.mDrawObjects) {
+			_drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
 			drawPhong<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
@@ -126,7 +144,9 @@ namespace GPUDriven {
 		NEO_UNUSED(resourceManagers);
 		if (auto paramsView = ecs.getComponent<GPUDrivenParamsComponent>()) {
 			ImGui::Checkbox("Preview shared geometry", &std::get<1>(*paramsView).mPreviewSharedGeometry);
+			ImGui::Checkbox("Draw from object buffer", &std::get<1>(*paramsView).mDrawObjects);
 		}
+		ImGui::Text("Objects: %d", static_cast<int>(mObjects.size()));
 		for (int i = 0; i < kNumMeshes; i++) {
 			const MeshRange& range = mMeshRanges[i];
 			ImGui::Text("%s: indices %u, first index %u, base vertex %d", kMeshNames[i], range.mIndexCount, range.mFirstIndex, range.mBaseVertex);
@@ -178,8 +198,8 @@ namespace GPUDriven {
 		details.mVertexBuffers[types::mesh::VertexType::Texture0] = floatBuffer(geometry.mUVs, 2);
 		details.mElementBuffer = {
 			static_cast<uint32_t>(geometry.mIndices.size()),
-			types::ByteFormats::UnsignedShort,
-			static_cast<uint32_t>(geometry.mIndices.size() * sizeof(uint16_t)),
+			kPackedIndexFormat,
+			static_cast<uint32_t>(geometry.mIndices.size() * sizeof(PackedIndex)),
 			reinterpret_cast<const uint8_t*>(geometry.mIndices.data())
 		};
 
@@ -227,7 +247,7 @@ namespace GPUDriven {
 
 				// Mesh::draw takes the index offset in bytes
 				const MeshRange& range = mMeshRanges[i];
-				mesh.draw(range.mIndexCount, range.mFirstIndex * sizeof(uint16_t), range.mBaseVertex);
+				mesh.draw(range.mIndexCount, range.mFirstIndex * sizeof(PackedIndex), range.mBaseVertex);
 			}
 		}, "Shared Geometry Preview");
 	}

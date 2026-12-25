@@ -7,6 +7,7 @@ using namespace neo;
 
 namespace GPUDriven {
 	MeshRange appendMesh(PackedGeometry& geometry, const MeshLoadDetails& mesh) {
+		NEO_ASSERT(mesh.mPrimtive == types::mesh::Primitive::Triangles, "Mesh is not triangles");
 		NEO_ASSERT(mesh.mElementBuffer.has_value(), "Mesh has no element buffer");
 
 		MeshRange range;
@@ -17,7 +18,7 @@ namespace GPUDriven {
 		NEO_ASSERT(mesh.mVertexBuffers.find(types::mesh::VertexType::Position) != mesh.mVertexBuffers.end(), "Mesh has no position buffer");
 		const std::size_t vertCount = mesh.mVertexBuffers.at(types::mesh::VertexType::Position).mCount / 3;
 		NEO_ASSERT(vertCount > 0, "Mesh has no vertices");
-		NEO_ASSERT(vertCount <= 65536, "Mesh has too many vertices for uint16_t indices");
+		NEO_ASSERT(vertCount <= kMaxVerticesPerMesh, "Mesh has too many vertices for PackedIndex");
 
 		auto copyFloatBuffer = [&](types::mesh::VertexType vertexType, std::vector<float>& target, uint32_t expectedComponents) {
 			auto buffer = mesh.mVertexBuffers.find(vertexType);
@@ -47,12 +48,12 @@ namespace GPUDriven {
 		if (mesh.mElementBuffer->mFormat == types::ByteFormats::UnsignedInt) {
 			// Need to downcast each element :( 
 			for (uint32_t i = 0; i < mesh.mElementBuffer->mCount; i++) {
-				geometry.mIndices.push_back(static_cast<uint16_t>(reinterpret_cast<const uint32_t*>(mesh.mElementBuffer->mData)[i]));
+				geometry.mIndices.push_back(static_cast<PackedIndex>(reinterpret_cast<const uint32_t*>(mesh.mElementBuffer->mData)[i]));
 			}
 		}
-		else if (mesh.mElementBuffer->mFormat == types::ByteFormats::UnsignedShort) {
+		else if (mesh.mElementBuffer->mFormat == kPackedIndexFormat) {
 			const size_t oldSize = geometry.mIndices.size();
-			geometry.mIndices.resize(geometry.mIndices.size() + mesh.mElementBuffer->mByteSize / sizeof(uint16_t));
+			geometry.mIndices.resize(geometry.mIndices.size() + mesh.mElementBuffer->mByteSize / sizeof(PackedIndex));
 			std::memcpy(
 				geometry.mIndices.data() + oldSize,
 				mesh.mElementBuffer->mData,

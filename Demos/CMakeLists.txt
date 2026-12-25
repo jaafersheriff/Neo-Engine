@@ -35,6 +35,7 @@ target_link_libraries(Demos
 PUBLIC
 PRIVATE
 	Neo
+	libglew_static # TEMPORARY - raw GL in GPUDriven/DrawObjects.cpp
 )
 
 set_target_properties(Demos PROPERTIES FOLDER "Demos")
