@@ -4,6 +4,7 @@
 #include "GPUDrivenParamsComponent.hpp"
 #include "GPUSceneComponent.hpp"
 #include "ObjectData.hpp"
+#include "ObjectSlotComponent.hpp"
 #include "PackedGeometry.hpp"
 #include "Engine/Engine.hpp"
 
@@ -18,9 +19,11 @@
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
 #include "ECS/Component/RenderingComponent/PhongRenderComponent.hpp"
+#include "ECS/Component/SpatialComponent/RotationComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
+#include "ECS/Systems/TranslationSystems/RotationSystem.hpp"
 
 #include "Renderer/RenderingSystems/PhongRenderer.hpp"
 #include "GLBackend/Framebuffer.hpp"
@@ -49,43 +52,27 @@ namespace GPUDriven {
 		constexpr const char* kMeshNames[] = { "cube", "sphere", "icosahedron" };
 		constexpr int kNumMeshes = static_cast<int>(std::size(kMeshNames));
 
-		// A static grid. Nothing is random, so both paths always get the same objects
-		// Calls fn(const SpatialComponent&, const glm::vec4& albedo, int meshIndex) for each one
-		template<typename Fn>
-		void _forEachObject(Fn&& fn) {
+		void _createEntities(ECS& ecs) {
 			const glm::vec3 lastCell(kGridSize - 1);
 			for (int z = 0; z < kGridSize.z; z++) {
 				for (int y = 0; y < kGridSize.y; y++) {
 					for (int x = 0; x < kGridSize.x; x++) {
 						const glm::vec3 cell(x, y, z);
-						fn(
-							SpatialComponent((cell - lastCell / 2.f) * kGridSpacing),
-							glm::vec4(0.2f + 0.8f * cell / lastCell, 1.f),
-							(x + y + z) % kNumMeshes
-						);
+						const glm::vec3 position = (cell - lastCell / 2.f) * kGridSpacing;
+
+						MaterialComponent material;
+						material.mAlbedoColor = glm::vec4(0.2f + 0.8f * cell / lastCell, 1.f);
+
+						ECS::EntityBuilder builder;
+						builder.attachComponent<SpatialComponent>(position)
+							.attachComponent<MeshComponent>(HashedString(kMeshNames[(x + y + z) % kNumMeshes]))
+							.attachComponent<PhongRenderComponent>()
+							.attachComponent<OpaqueComponent>()
+							.attachComponent<MaterialComponent>(material)
+							.attachComponent<RotationComponent>(glm::vec3(0.f, 1.f, 0.5f));
+						ecs.submitEntity(std::move(builder));
 					}
 				}
-			}
-		}
-
-		// The ECS pipeline's copy of the objects. Only exists while that path is drawing
-		void _createEntities(ECS& ecs) {
-			_forEachObject([&ecs](const SpatialComponent& spatial, const glm::vec4& albedo, int meshIndex) {
-				MaterialComponent material;
-				material.mAlbedoColor = albedo;
-				ecs.submitEntity(std::move(ECS::EntityBuilder{}
-					.attachComponent<SpatialComponent>(spatial)
-					.attachComponent<MeshComponent>(HashedString(kMeshNames[meshIndex]))
-					.attachComponent<PhongRenderComponent>()
-					.attachComponent<OpaqueComponent>()
-					.attachComponent<MaterialComponent>(material)
-				));
-			});
-		}
-
-		void _removeEntities(ECS& ecs) {
-			for (auto entity : ecs.getView<PhongRenderComponent, OpaqueComponent>()) {
-				ecs.removeEntity(entity);
 			}
 		}
 
@@ -144,9 +131,24 @@ namespace GPUDriven {
 			return { resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details), meshRanges };
 		}
 
-		// The GPU driven copy of the objects. Only exists while that path is drawing, because
-		// unused shader buffers are evicted after a few frames. No CPU copy is kept
-		GPUSceneComponent _loadScene(const ResourceManagers& resourceManagers) {
+		// Where an entity's mesh landed in the shared mesh, or nullptr if it isn't in there
+		const MeshRange* _findRange(const MeshHandle& mesh, const std::array<MeshRange, kNumMeshes>& meshRanges) {
+			for (int i = 0; i < kNumMeshes; i++) {
+				if (mesh == MeshHandle(HashedString(kMeshNames[i]))) {
+					return &meshRanges[i];
+				}
+			}
+			return nullptr;
+		}
+
+		// Snapshots every object entity into GPU buffers, and gives each one an ObjectSlotComponent
+		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
+		//
+		// TEMPORARY - transforms are only read here, so anything that moves afterwards is stale until the box is toggled
+		// 3b fixes that with a changed flag on SpatialComponent, a system that collects the changed objects, and a
+		// compute pass that scatters their new matrices into mObjects
+		// Long term, a revamped Messenger should deliver transform changes instead of that flag and its per-frame scan
+		GPUSceneComponent _loadScene(ECS& ecs, const ResourceManagers& resourceManagers) {
 			const auto [mesh, meshRanges] = _loadSharedMesh(resourceManagers);
 
 			GPUSceneComponent scene;
@@ -154,22 +156,23 @@ namespace GPUDriven {
 
 			std::vector<ObjectData> objects;
 			std::vector<DrawCommand> commands;
-			_forEachObject([&, &meshRanges = meshRanges](const SpatialComponent& spatial, const glm::vec4& albedo, int meshIndex) {
-				const MeshRange& range = meshRanges[meshIndex];
-				objects.push_back(ObjectData{
-					spatial.getModelMatrix(),
-					albedo
-				});
-				commands.push_back(DrawCommand{
-					range.mIndexCount,
-					1, // instance count
-					range.mFirstIndex,
-					range.mBaseVertex,
-					static_cast<uint32_t>(objects.size() - 1) // index in objects
-				});
-				scene.mNumPrimitives += range.mIndexCount / 3;
-			});
+			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
+				const MeshRange* range = _findRange(meshComponent.mMeshHandle, meshRanges);
+				if (!range) {
+					continue;
+				}
+
+				uint32_t slot = static_cast<uint32_t>(objects.size());
+				ecs.addComponent<ObjectSlotComponent>(entity, slot);
+				objects.push_back(ObjectData{ spatial.getModelMatrix(), material.mAlbedoColor });
+				commands.push_back(DrawCommand{ range->mIndexCount, 1, range->mFirstIndex, range->mBaseVertex, slot });
+				scene.mNumPrimitives += range->mIndexCount / 3;
+			}
 			scene.mNumCommands = static_cast<uint32_t>(commands.size());
+			if (commands.empty()) {
+				NEO_LOG_W("No objects to draw");
+				return scene;
+			}
 
 			// asyncLoad copies the data
 			ShaderBufferLoadDetails objectDetails;
@@ -222,11 +225,12 @@ namespace GPUDriven {
 			));
 		}
 
-		/* Objects. The demo starts with GPU driven off, and imGuiEditor swaps these for a GPUSceneComponent */
+		/* Objects */
 		_createEntities(ecs);
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
+		ecs.addSystem<RotationSystem>();
 	}
 
 	void Demo::render(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const ECS& ecs, const TextureHandle& outputColor, const TextureHandle& outputDepth) {
@@ -245,7 +249,8 @@ namespace GPUDriven {
 		auto viewport = std::get<1>(*ecs.cGetComponent<ViewportDetailsComponent>());
 
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
-		if (params.mGPUDriven) {
+		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
+		if (params.mGPUDriven && ecs.has<GPUSceneComponent>()) {
 			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
@@ -257,16 +262,22 @@ namespace GPUDriven {
 		if (auto paramsView = ecs.getComponent<GPUDrivenParamsComponent>()) {
 			auto& params = std::get<1>(*paramsView);
 			if (ImGui::Checkbox("GPU driven", &params.mGPUDriven)) {
-				// Entities are created and removed on the next flush, so the first frame after a switch is empty
+				// The entities stay either way. Only the GPU copy of them comes and goes
 				if (params.mGPUDriven) {
-					_removeEntities(ecs);
-					ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUSceneComponent>(_loadScene(resourceManagers))));
+					ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUSceneComponent>(_loadScene(ecs, resourceManagers))));
 				}
 				else {
-					for (auto entity : ecs.getView<GPUSceneComponent>()) {
+					for (auto&& [entity, scene] : ecs.getView<GPUSceneComponent>().each()) {
+						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
+						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
+						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
 						ecs.removeEntity(entity);
 					}
-					_createEntities(ecs);
+					// Slots mean nothing without the buffer they point into
+					for (auto&& [entity, slot] : ecs.getView<ObjectSlotComponent>().each()) {
+						NEO_UNUSED(slot);
+						ecs.removeComponent<ObjectSlotComponent>(entity);
+					}
 				}
 			}
 		}
