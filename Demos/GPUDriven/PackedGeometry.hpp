@@ -2,6 +2,8 @@
 
 #include "ResourceManager/MeshManager.hpp"
 
+#include <glm/glm.hpp>
+
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -26,14 +28,19 @@ namespace GPUDriven {
 		std::vector<PackedIndex> mIndices;
 	};
 
-	// Where one mesh lives inside the packed geometry
+	// Where one mesh lives inside the packed geometry, and it's metadata
 	struct MeshRange {
 		uint32_t mIndexCount = 0;
 		uint32_t mFirstIndex = 0; // In indices, not bytes
 		int32_t mBaseVertex = 0;  // In vertices, not floats or bytes
+		uint32_t mPadding = 0;    // std430 aligns vec4 to 16 bytes
+		glm::vec4 mBounds{ 0.f }; // Bounding sphere in the mesh's local space. xyz: center, w: radius
 	};
-	static_assert(sizeof(MeshRange) == 12, "Must match MeshRange in buildCommands.compute");
+	static_assert(sizeof(MeshRange) == 32, "Must match MeshRange in buildCommands.compute");
 
-	// Append a mesh to the packed geometry and return where it landed
+	// Append a mesh to the packed geometry and return where it landed. Leaves mBounds for computeBounds
 	MeshRange appendMesh(PackedGeometry& geometry, const neo::MeshLoadDetails& mesh);
+
+	// A sphere around every vertex the range uses. xyz: center, w: radius
+	glm::vec4 computeBounds(const PackedGeometry& geometry, const MeshRange& range);
 }

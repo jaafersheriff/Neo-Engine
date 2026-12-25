@@ -39,6 +39,7 @@
 
 #include <array>
 #include <iterator>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -80,8 +81,8 @@ namespace GPUDriven {
 			}
 		}
 
-		// Packs every mesh into one. Returns it, and where each mesh landed inside it
-		std::pair<MeshHandle, std::array<MeshRange, kNumMeshes>> _loadSharedMesh(const ResourceManagers& resourceManagers) {
+		// Packs every mesh into one. Returns it, and a buffer with each mesh's MeshRange
+		std::pair<MeshHandle, ShaderBufferHandle> _loadSharedMesh(const ResourceManagers& resourceManagers) {
 			// The same generators and arguments as Engine::_createPrefabs
 			const std::unique_ptr<MeshLoadDetails> meshes[kNumMeshes] = {
 				// Need to call these directly to extract the raw vert data
@@ -94,6 +95,7 @@ namespace GPUDriven {
 			PackedGeometry geometry;
 			for (int i = 0; i < kNumMeshes; i++) {
 				meshRanges[i] = appendMesh(geometry, *meshes[i]);
+				meshRanges[i].mBounds = computeBounds(geometry, meshRanges[i]); // TODO - replace with gltf's node min/max when using real content
 
 				// Clean up raw data
 				for (auto&& [type, buffer] : meshes[i]->mVertexBuffers) {
@@ -104,7 +106,7 @@ namespace GPUDriven {
 
 			if (geometry.mIndices.empty()) {
 				NEO_LOG_W("No geometry was packed");
-				return { MeshHandle{}, meshRanges };
+				return { MeshHandle{}, ShaderBufferHandle{} };
 			}
 
 			auto floatBuffer = [](const std::vector<float>& data, uint32_t components) {
@@ -132,7 +134,14 @@ namespace GPUDriven {
 				reinterpret_cast<const uint8_t*>(geometry.mIndices.data())
 			};
 
-			return { resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details), meshRanges };
+			ShaderBufferLoadDetails rangeDetails;
+			rangeDetails.mByteSize = static_cast<uint32_t>(meshRanges.size() * sizeof(MeshRange));
+			rangeDetails.mData = reinterpret_cast<const uint8_t*>(meshRanges.data());
+
+			return {
+				resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details),
+				resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), rangeDetails)
+			};
 		}
 
 		// Index into the ranges from _loadSharedMesh, or -1 if the mesh isn't in there
@@ -150,10 +159,8 @@ namespace GPUDriven {
 		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
 		// Anything that moves afterwards is handled by CollectObjectUpdatesSystem and scatterObjects
 		GPUSceneComponent _loadScene(ECS& ecs, const ResourceManagers& resourceManagers) {
-			const auto [mesh, meshRanges] = _loadSharedMesh(resourceManagers);
-
 			GPUSceneComponent scene;
-			scene.mMesh = mesh;
+			std::tie(scene.mMesh, scene.mMeshRanges) = _loadSharedMesh(resourceManagers);
 
 			std::vector<ObjectData> objects;
 			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
@@ -165,9 +172,8 @@ namespace GPUDriven {
 				uint32_t slot = static_cast<uint32_t>(objects.size());
 				ecs.addComponent<ObjectSlotComponent>(entity, slot);
 				objects.push_back(ObjectData{ spatial.getModelMatrix(), material.mAlbedoColor, static_cast<uint32_t>(meshIndex) });
-				scene.mNumPrimitives += meshRanges[meshIndex].mIndexCount / 3;
 			}
-			scene.mNumCommands = static_cast<uint32_t>(objects.size());
+			scene.mNumObjects = static_cast<uint32_t>(objects.size());
 			if (objects.empty()) {
 				NEO_LOG_W("No objects to draw");
 				return scene;
@@ -195,12 +201,12 @@ namespace GPUDriven {
 			commandDetails.mData = reinterpret_cast<const uint8_t*>(commands.data());
 			scene.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Commands"), commandDetails);
 
-			// Where each mesh lives inside the packed geometry
-			// TODO - this can move to _loadSharedMesh
-			ShaderBufferLoadDetails rangeDetails;
-			rangeDetails.mByteSize = static_cast<uint32_t>(meshRanges.size() * sizeof(MeshRange));
-			rangeDetails.mData = reinterpret_cast<const uint8_t*>(meshRanges.data());
-			scene.mMeshRanges = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), rangeDetails);
+			// How many commands buildCommands wrote
+			const uint32_t drawCount = 0;
+			ShaderBufferLoadDetails drawCountDetails;
+			drawCountDetails.mByteSize = sizeof(drawCount);
+			drawCountDetails.mData = reinterpret_cast<const uint8_t*>(&drawCount);
+			scene.mDrawCount = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Count"), drawCountDetails);
 
 			return scene;
 		}
@@ -269,7 +275,10 @@ namespace GPUDriven {
 		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
 		if (params.mGPUDriven && ecs.has<GPUSceneComponent>()) {
 			scatterObjects(renderPasses);
-			buildCommands(renderPasses);
+
+			// TODO - move PV extraction to buildCommands once freeze debugging is gone
+			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
+			buildCommands(renderPasses, params.mFreezeCulling ? params.mFrozenCullPV : PV);
 			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
@@ -290,6 +299,7 @@ namespace GPUDriven {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
+						resourceManagers.mShaderBufferManager.discard(scene.mDrawCount);
 						resourceManagers.mShaderBufferManager.discard(scene.mMeshRanges);
 						resourceManagers.mShaderBufferManager.discard(scene.mUpdates);
 						ecs.removeEntity(entity);
@@ -301,10 +311,18 @@ namespace GPUDriven {
 					}
 				}
 			}
+
+			// Fly out after ticking this to see what was culled
+			if (params.mGPUDriven && ImGui::Checkbox("Freeze culling", &params.mFreezeCulling) && params.mFreezeCulling) {
+				if (auto cameraView = ecs.getSingleView<MainCameraComponent, CameraComponent, SpatialComponent>()) {
+					auto&& [entity, _, camera, spatial] = *cameraView;
+					params.mFrozenCullPV = camera.getProj() * spatial.getView();
+				}
+			}
 		}
 		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
 			const auto& scene = std::get<1>(*sceneView);
-			ImGui::Text("Commands: %u", scene.mNumCommands);
+			ImGui::Text("Objects: %u", scene.mNumObjects);
 			ImGui::Text("Moved: %u", scene.mNumUpdates);
 		}
 	}

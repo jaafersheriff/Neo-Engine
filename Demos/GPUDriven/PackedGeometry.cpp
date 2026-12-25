@@ -64,4 +64,26 @@ namespace GPUDriven {
 
 		return range;
 	}
+
+	// TODO - move to engine util without PackedGeometry dependency. Or omit entirely because gltf has min/max in the node
+	glm::vec4 computeBounds(const PackedGeometry& geometry, const MeshRange& range) {
+		auto position = [&](uint32_t i) {
+			const std::size_t vertex = static_cast<std::size_t>(range.mBaseVertex) + geometry.mIndices[range.mFirstIndex + i];
+			return glm::vec3(geometry.mPositions[vertex * 3], geometry.mPositions[vertex * 3 + 1], geometry.mPositions[vertex * 3 + 2]);
+		};
+
+		glm::vec3 min(std::numeric_limits<float>::max());
+		glm::vec3 max(std::numeric_limits<float>::lowest());
+		for (uint32_t i = 0; i < range.mIndexCount; i++) {
+			min = glm::min(min, position(i));
+			max = glm::max(max, position(i));
+		}
+
+		const glm::vec3 center = (min + max) / 2.f;
+		float radius = 0.f;
+		for (uint32_t i = 0; i < range.mIndexCount; i++) {
+			radius = glm::max(radius, glm::distance(center, position(i)));
+		}
+		return glm::vec4(center, radius);
+	}
 }

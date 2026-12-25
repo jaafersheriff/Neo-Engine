@@ -5,6 +5,7 @@ struct MeshRange {
 	uint indexCount;
 	uint firstIndex;
 	int baseVertex;
+	vec4 bounds; // Local space sphere. xyz: center, w: radius
 };
 
 // Matches DrawCommand.hpp. OpenGL reads this layout, so the order is fixed
@@ -28,9 +29,39 @@ layout(std430, binding = 2) writeonly buffer Commands {
 	DrawCommand commands[];
 };
 
+layout(std430, binding = 3) buffer DrawCount {
+	uint drawCount; // 0 when this starts
+};
+
 uniform uint numObjects;
+uniform mat4 cullPV; // World to clip space, for the camera that culls. Not always the one that draws
 
 layout(local_size_x = 64) in; // Must match kGroupSize in BuildCommands.cpp
+
+// Is any part of a world space sphere inside the frustum?
+bool isVisible(vec3 center, float radius) {
+	// Clip space keeps points with -w <= x <= w, and the same for y and z. Each side of that is one plane, and
+	// writing it out with the rows of cullPV gives the plane's equation in world space
+	// Same planes as FrustumComponent::calculateFrustum, with the normals pointing inwards
+	mat4 rows = transpose(cullPV); // GLSL indexes matrices by column
+	vec4 planes[6] = vec4[6](
+		rows[3] + rows[0], // left
+		rows[3] - rows[0], // right
+		rows[3] + rows[1], // bottom
+		rows[3] - rows[1], // top
+		rows[3] + rows[2], // near
+		rows[3] - rows[2]  // far
+	);
+
+	for(int i = 0; i < 6; ++i) {
+		float distance = dot(planes[i], vec4(center, 1.0)) / length(planes[i].xyz);
+		if (distance < -radius) {
+			return false;
+		}
+	}
+
+	return true;
+}
 
 void main() {
 	uint index = uint(gl_GlobalInvocationID.x);
@@ -39,9 +70,20 @@ void main() {
 	}
 
 	MeshRange range = meshRanges[objects[index].meshIndex];
-	commands[index].indexCount = range.indexCount;
-	commands[index].instanceCount = 1u;
-	commands[index].firstIndex = range.firstIndex;
-	commands[index].baseVertex = range.baseVertex;
-	commands[index].baseInstance = index; // object ID
+
+	mat4 M = objects[index].M;
+	vec4 worldSpaceCenter = M * vec4(range.bounds.xyz, 1.0);
+	float worldSpaceRadius = range.bounds.w * max(max(length(M[0].xyz), length(M[1].xyz)), length(M[2].xyz));
+
+	if (!isVisible(worldSpaceCenter.xyz, worldSpaceRadius)) {
+		return;
+	}
+
+	uint slot = atomicAdd(drawCount, 1u);
+
+	commands[slot].indexCount = range.indexCount;
+	commands[slot].instanceCount = 1u;
+	commands[slot].firstIndex = range.firstIndex;
+	commands[slot].baseVertex = range.baseVertex;
+	commands[slot].baseInstance = index; // object ID
 }

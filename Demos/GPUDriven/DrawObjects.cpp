@@ -20,7 +20,7 @@ using namespace neo;
 
 namespace GPUDriven {
 
-	// One call draws every object. The GPU reads each draw's arguments from the command buffer
+	// One call draws every visible object. The GPU reads each draw's arguments from the command buffer
 	void drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) {
 		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
@@ -38,6 +38,7 @@ namespace GPUDriven {
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mObjects)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mCommands)
+				|| !resourceManagers.mShaderBufferManager.isValid(scene.mDrawCount)
 				|| !resourceManagers.mMeshManager.isValid(scene.mMesh)) {
 				return;
 			}
@@ -66,18 +67,20 @@ namespace GPUDriven {
 
 			// Single GL call, using command buffer for GPU driven draws
 			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resourceManagers.mShaderBufferManager.resolve(scene.mCommands).mBufferID);
-			glMultiDrawElementsIndirect(
+			glBindBuffer(GL_PARAMETER_BUFFER, resourceManagers.mShaderBufferManager.resolve(scene.mDrawCount).mBufferID);
+			glMultiDrawElementsIndirectCount(
 				GL_TRIANGLES,
 				sharedMesh.getIBO().format, // GL buffer type
 				nullptr, // offset into command buffer
-				static_cast<GLsizei>(scene.mNumCommands),
+				0, // offset of the count inside the parameter buffer
+				static_cast<GLsizei>(scene.mNumObjects),
 				sizeof(DrawCommand) // stride
 			);
 			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
+			glBindBuffer(GL_PARAMETER_BUFFER, 0);
 
-			// Mesh::draw normally counts these
+			// Mesh::draw normally counts these. Triangles are left out, because only the GPU knows what it drew
 			GLDevice::stats().mNumDraws++;
-			GLDevice::stats().mNumPrimitives += scene.mNumPrimitives;
 		}, "Draw Objects");
 	}
 }
