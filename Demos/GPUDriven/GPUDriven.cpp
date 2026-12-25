@@ -190,7 +190,7 @@ namespace GPUDriven {
 			ShaderBufferLoadDetails updateDetails;
 			updateDetails.mByteSize = static_cast<uint32_t>(updates.size() * sizeof(ObjectUpdate));
 			updateDetails.mData = reinterpret_cast<const uint8_t*>(updates.data());
-			scene.mUpdateBuffer = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), updateDetails);
+			scene.mUpdates = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), updateDetails);
 
 			return scene;
 		}
@@ -279,7 +279,7 @@ namespace GPUDriven {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
-						resourceManagers.mShaderBufferManager.discard(scene.mUpdateBuffer);
+						resourceManagers.mShaderBufferManager.discard(scene.mUpdates);
 						ecs.removeEntity(entity);
 					}
 					// Slots mean nothing without the buffer they point into
@@ -293,7 +293,7 @@ namespace GPUDriven {
 		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
 			const auto& scene = std::get<1>(*sceneView);
 			ImGui::Text("Commands: %u", scene.mNumCommands);
-			ImGui::Text("Moved: %u", scene.mUpdates ? static_cast<uint32_t>(scene.mUpdates->size()) : 0);
+			ImGui::Text("Moved: %u", scene.mNumUpdates);
 		}
 	}
 }

@@ -6,6 +6,9 @@
 #include "ECS/ECS.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
+#include "ResourceManager/ResourceManagers.hpp"
+
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -14,7 +17,6 @@ using namespace neo;
 namespace GPUDriven {
 
 	void CollectObjectUpdatesSystem::update(ECS& ecs, const ResourceManagers& resourceManagers) {
-		NEO_UNUSED(resourceManagers);
 		TRACY_ZONEN("CollectObjectUpdatesSystem");
 
 		// While GPU driven is off, flags just stay raised. Nothing is missed when it comes back on
@@ -24,9 +26,17 @@ namespace GPUDriven {
 		}
 		auto& scene = std::get<1>(*sceneView);
 
+		scene.mNumUpdates = 0;
+
+		// Transactions only drain while rendering, so they would pile up while minimized. Leave the flags raised until
+		// the last list is uploaded
+		if (!mPendingUpdates.expired()) {
+			return;
+		}
+
 		auto view = ecs.getView<SpatialComponent, ObjectSlotComponent>();
 
-		// A new list every frame, because the render thread may still be reading the previous one
+		// Shared, because transact copies the function that holds it
 		auto updates = std::make_shared<std::vector<ObjectUpdate>>();
 		updates->resize(view.size_hint());
 		std::atomic_size_t index{ 0 };
@@ -42,6 +52,14 @@ namespace GPUDriven {
 
 		updates->resize(index.load());
 
-		scene.mUpdates = std::move(updates);
+		if (updates->empty()) {
+			return;
+		}
+
+		scene.mNumUpdates = static_cast<uint32_t>(updates->size());
+		mPendingUpdates = updates;
+		resourceManagers.mShaderBufferManager.transact(scene.mUpdates, [updates](ShaderBuffer& buffer) {
+			buffer.update(static_cast<uint32_t>(updates->size() * sizeof(ObjectUpdate)), reinterpret_cast<const uint8_t*>(updates->data()));
+		});
 	}
 }

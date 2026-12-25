@@ -1,6 +1,5 @@
 #include "ScatterObjects.hpp"
 #include "GPUSceneComponent.hpp"
-#include "ObjectUpdate.hpp"
 
 #include "ECS/ECS.hpp"
 
@@ -9,9 +8,6 @@
 #include "GLBackend/SourceShader.hpp"
 
 #include "HAL/GpuScope.hpp"
-
-// TEMPORARY - raw GL for the upload, see below
-#include <GL/glew.h>
 
 using namespace neo;
 
@@ -35,32 +31,24 @@ namespace GPUDriven {
 			);
 
 			if (!resourceManagers.mShaderBufferManager.isValid(scene.mObjects)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mUpdateBuffer)) {
+				|| !resourceManagers.mShaderBufferManager.isValid(scene.mUpdates)) {
 				return;
 			}
-			// Resolved even when nothing moved, because buffers that go unused for a few frames are evicted
+			// Resolve both even when nothing moved, because buffers that go unused for a few frames are evicted
 			const ShaderBuffer& objectBuffer = resourceManagers.mShaderBufferManager.resolve(scene.mObjects);
-			const ShaderBuffer& updateBuffer = resourceManagers.mShaderBufferManager.resolve(scene.mUpdateBuffer);
+			const ShaderBuffer& updateBuffer = resourceManagers.mShaderBufferManager.resolve(scene.mUpdates);
 
-			if (!resourceManagers.mShaderManager.isValid(shaderHandle) || !scene.mUpdates || scene.mUpdates->empty()) {
+			if (!resourceManagers.mShaderManager.isValid(shaderHandle) || scene.mNumUpdates == 0) {
 				return;
 			}
-			const uint32_t numUpdates = static_cast<uint32_t>(scene.mUpdates->size());
-			const uint32_t byteSize = numUpdates * static_cast<uint32_t>(sizeof(ObjectUpdate));
-			NEO_ASSERT(byteSize <= updateBuffer.mByteSize, "More updates than objects");
-
-			// Raw GL instead of transact(), because this frame's matrices have to land with this frame's camera
-			// The main thread runs ahead of the render thread, so a transaction could be applied a frame early
-			glNamedBufferSubData(updateBuffer.mBufferID, 0, byteSize, scene.mUpdates->data());
 
 			auto& shader = resourceManagers.mShaderManager.resolveDefines(shaderHandle, {});
 			shader.bind();
 
-			shader.bindUniform("numUpdates", numUpdates);
+			shader.bindUniform("numUpdates", scene.mNumUpdates);
 			auto updateBarrier = shader.bindShaderBuffer("Updates", updateBuffer, types::shader::Access::Read);
 			auto objectBarrier = shader.bindShaderBuffer("Objects", objectBuffer, types::shader::Access::Write);
-			shader.dispatch({ std::ceil(numUpdates / kGroupSize), 1, 1 });
-
+			shader.dispatch({ (scene.mNumUpdates + kGroupSize - 1) / kGroupSize, 1, 1 }); // Rounded up
 		}, "Scatter Objects");
 	}
 }
