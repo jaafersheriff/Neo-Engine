@@ -5,7 +5,6 @@
 namespace GPUDriven {
 
 	START_COMPONENT(GPUDrivenParamsComponent);
-		bool mPreviewSharedGeometry = false;
-		bool mDrawObjects = false;
+		bool mGPUDriven = false; // Off: the ECS pipeline draws the objects
 	END_COMPONENT();
 }

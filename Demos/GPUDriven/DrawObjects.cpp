@@ -20,11 +20,11 @@ using namespace neo;
 
 namespace GPUDriven {
 
-	// Draws every object from the shared mesh. Still one CPU draw per object, but nothing is bound between draws
+	// One call draws every object. The GPU reads each draw's arguments from the command buffer
 	void Demo::_drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) const {
 		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [this, cameraEntity](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
-			if (mObjects.empty()) {
+			if (mObjects.empty() || mCommands.empty()) {
 				return;
 			}
 
@@ -34,20 +34,26 @@ namespace GPUDriven {
 			);
 
 			// Only uploads when the buffer doesn't exist. Shader buffers are evicted after a few unused frames,
-			// so asking every frame brings it back when this path is toggled on again
+			// so asking every frame brings them back when this path is toggled on again
 			// TODO - this should move to the upload path, not be done here
 			ShaderBufferLoadDetails objectDetails;
 			objectDetails.mByteSize = static_cast<uint32_t>(mObjects.size() * sizeof(ObjectData));
 			objectDetails.mData = reinterpret_cast<const uint8_t*>(mObjects.data());
 			auto objectBufferHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), objectDetails);
 
+			// A GL buffer has no fixed type, so a ShaderBuffer can hold commands too
+			ShaderBufferLoadDetails commandDetails;
+			commandDetails.mByteSize = static_cast<uint32_t>(mCommands.size() * sizeof(DrawCommand));
+			commandDetails.mData = reinterpret_cast<const uint8_t*>(mCommands.data());
+			auto commandBufferHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Commands"), commandDetails);
+
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(objectBufferHandle)
+				|| !resourceManagers.mShaderBufferManager.isValid(commandBufferHandle)
 				|| !resourceManagers.mMeshManager.isValid(mSharedMesh)) {
 				return;
 			}
 
-			// Per pass state, bound once
 			auto& shader = resourceManagers.mShaderManager.resolveDefines(shaderHandle, {});
 			shader.bind();
 
@@ -59,28 +65,27 @@ namespace GPUDriven {
 			shader.bindUniform("lightCol", light.mColor);
 			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
 
+			// Per-draw data
 			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(objectBufferHandle), types::shader::Access::Read);
 
+			// Single mesh for all draws
 			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(mSharedMesh);
 			glBindVertexArray(sharedMesh.mVAOID);
 
-			// These arguments are the five DrawCommand fields. 2c writes them to a buffer instead
-			for (uint32_t i = 0; i < static_cast<uint32_t>(mObjects.size()); i++) {
-				const MeshRange& range = mMeshRanges[mObjectMeshes[i]];
-				glDrawElementsInstancedBaseVertexBaseInstance(
-					GL_TRIANGLES,
-					static_cast<GLsizei>(range.mIndexCount),
-					sharedMesh.getIBO().format, // GL enum, set from kPackedIndexFormat at load
-					reinterpret_cast<const void*>(static_cast<uintptr_t>(range.mFirstIndex * sizeof(PackedIndex))), // In bytes
-					1, // Instance count
-					static_cast<GLint>(range.mBaseVertex),
-					i // Base instance, which the vertex shader reads as gl_BaseInstance
-				);
+			// Single GL call, using command buffer for GPU driven draws
+			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resourceManagers.mShaderBufferManager.resolve(commandBufferHandle).mBufferID);
+			glMultiDrawElementsIndirect(
+				GL_TRIANGLES,
+				sharedMesh.getIBO().format, // GL buffer type
+				nullptr, // offset into command buffer
+				static_cast<GLsizei>(mCommands.size()),
+				sizeof(DrawCommand) // stride
+			);
+			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
 
-				// Mesh::draw normally counts these
-				GLDevice::stats().mNumDraws++;
-				GLDevice::stats().mNumPrimitives += range.mIndexCount / 3;
-			}
+			// Mesh::draw normally counts these
+			GLDevice::stats().mNumDraws++;
+			GLDevice::stats().mNumPrimitives += mNumPrimitives;
 		}, "Draw Objects");
 	}
 }

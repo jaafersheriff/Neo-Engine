@@ -13,7 +13,7 @@ namespace GPUDriven {
 		MeshRange range;
 		range.mFirstIndex = static_cast<uint32_t>(geometry.mIndices.size());
 		range.mIndexCount = mesh.mElementBuffer->mCount;
-		range.mBaseVertex = static_cast<uint32_t>(geometry.mPositions.size() / 3);
+		range.mBaseVertex = static_cast<int32_t>(geometry.mPositions.size() / 3);
 
 		NEO_ASSERT(mesh.mVertexBuffers.find(types::mesh::VertexType::Position) != mesh.mVertexBuffers.end(), "Mesh has no position buffer");
 		const std::size_t vertCount = mesh.mVertexBuffers.at(types::mesh::VertexType::Position).mCount / 3;

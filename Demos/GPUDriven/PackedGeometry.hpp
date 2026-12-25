@@ -30,7 +30,7 @@ namespace GPUDriven {
 	struct MeshRange {
 		uint32_t mIndexCount = 0;
 		uint32_t mFirstIndex = 0; // In indices, not bytes
-		uint32_t mBaseVertex = 0;  // In vertices, not floats or bytes
+		int32_t mBaseVertex = 0;  // In vertices, not floats or bytes
 	};
 
 	// Append a mesh to the packed geometry and return where it landed

@@ -4,6 +4,7 @@
 
 #include "ECS/ECS.hpp"
 #include "ResourceManager/FramebufferManager.hpp"
+#include "DrawCommand.hpp"
 #include "ObjectData.hpp"
 #include "PackedGeometry.hpp"
 
@@ -24,17 +25,15 @@ namespace GPUDriven {
 	private:
 		static constexpr int kNumMeshes = 3;
 
-		void _initSharedGeometry(const ResourceManagers& resourceManagers);
-		void _drawSharedGeometryPreview(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) const;
+		// Returns where each mesh landed in mSharedMesh
+		std::array<MeshRange, kNumMeshes> _initSharedGeometry(const ResourceManagers& resourceManagers);
 		void _drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) const;
 
 		// Written in init, read only after that
 		// TODO - these should live in a component
 		MeshHandle mSharedMesh; // Every mesh, packed into one
-		std::array<MeshRange, kNumMeshes> mMeshRanges;
-
-		// One entry per object, same order in both
-		std::vector<ObjectData> mObjects; // Uploaded to the GPU
-		std::vector<uint32_t> mObjectMeshes; // Index into mMeshRanges. CPU only, it picks the draw arguments
+		std::vector<ObjectData> mObjects;
+		std::vector<DrawCommand> mCommands; // One per object
+		uint32_t mNumPrimitives = 0; // Across every object, for the frame stats
 	};
 }

@@ -25,8 +25,6 @@
 
 #include "Util/HashedString.hpp"
 
-#include <glm/gtc/matrix_transform.hpp>
-
 using namespace neo;
 
 /* Game object definitions */
@@ -37,7 +35,7 @@ namespace GPUDriven {
 		constexpr int kGridSize = 10; // Objects per axis, so 1,000 total
 		constexpr float kGridSpacing = 3.f;
 
-		// Same order as Demo::mMeshRanges
+		// Same order as the ranges from Demo::_initSharedGeometry
 		constexpr const char* kMeshNames[] = { "cube", "sphere", "icosahedron" };
 	}
 
@@ -48,7 +46,7 @@ namespace GPUDriven {
 	}
 
 	void Demo::init(ECS& ecs, ResourceManagers& resourceManagers) {
-		_initSharedGeometry(resourceManagers);
+		const std::array<MeshRange, kNumMeshes> meshRanges = _initSharedGeometry(resourceManagers);
 		ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUDrivenParamsComponent>()));
 
 		/* Camera */
@@ -78,7 +76,8 @@ namespace GPUDriven {
 		/* A static grid. Nothing is random, so every run renders the same image */
 		// Every object exists twice until 2d: as an ECS entity, and in mObjects
 		mObjects.clear();
-		mObjectMeshes.clear();
+		mCommands.clear();
+		mNumPrimitives = 0;
 		constexpr float kGridCenter = (kGridSize - 1) / 2.f;
 		for (int z = 0; z < kGridSize; z++) {
 			for (int y = 0; y < kGridSize; y++) {
@@ -96,7 +95,14 @@ namespace GPUDriven {
 						spatial.getModelMatrix(),
 						material.mAlbedoColor
 					});
-					mObjectMeshes.push_back(static_cast<uint32_t>(meshIndex));
+					mCommands.push_back(DrawCommand{
+						meshRanges[meshIndex].mIndexCount,
+						1, // instance count
+						meshRanges[meshIndex].mFirstIndex,
+						static_cast<int32_t>(meshRanges[meshIndex].mBaseVertex),
+						static_cast<uint32_t>(mObjects.size() - 1) // index in mObjects, which is being written to in this loop
+					});
+					mNumPrimitives += meshRanges[meshIndex].mIndexCount / 3;
 
 					ecs.submitEntity(std::move(ECS::EntityBuilder{}
 						.attachComponent<SpatialComponent>(spatial)
@@ -129,10 +135,7 @@ namespace GPUDriven {
 		auto viewport = std::get<1>(*ecs.cGetComponent<ViewportDetailsComponent>());
 
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
-		if (params.mPreviewSharedGeometry) {
-			_drawSharedGeometryPreview(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
-		}
-		else if (params.mDrawObjects) {
+		if (params.mGPUDriven) {
 			_drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
@@ -143,17 +146,13 @@ namespace GPUDriven {
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {
 		NEO_UNUSED(resourceManagers);
 		if (auto paramsView = ecs.getComponent<GPUDrivenParamsComponent>()) {
-			ImGui::Checkbox("Preview shared geometry", &std::get<1>(*paramsView).mPreviewSharedGeometry);
-			ImGui::Checkbox("Draw from object buffer", &std::get<1>(*paramsView).mDrawObjects);
+			ImGui::Checkbox("GPU driven", &std::get<1>(*paramsView).mGPUDriven);
 		}
 		ImGui::Text("Objects: %d", static_cast<int>(mObjects.size()));
-		for (int i = 0; i < kNumMeshes; i++) {
-			const MeshRange& range = mMeshRanges[i];
-			ImGui::Text("%s: indices %u, first index %u, base vertex %d", kMeshNames[i], range.mIndexCount, range.mFirstIndex, range.mBaseVertex);
-		}
+		ImGui::Text("Commands: %d", static_cast<int>(mCommands.size()));
 	}
 
-	void Demo::_initSharedGeometry(const ResourceManagers& resourceManagers) {
+	std::array<MeshRange, Demo::kNumMeshes> Demo::_initSharedGeometry(const ResourceManagers& resourceManagers) {
 		// The same generators and arguments as Engine::_createPrefabs
 		const std::unique_ptr<MeshLoadDetails> meshes[kNumMeshes] = {
 			// Need to call these directly to extract the raw vert data
@@ -162,9 +161,10 @@ namespace GPUDriven {
 			prefabs::generateIcosahedron(),
 		};
 
+		std::array<MeshRange, kNumMeshes> meshRanges;
 		PackedGeometry geometry;
 		for (int i = 0; i < kNumMeshes; i++) {
-			mMeshRanges[i] = appendMesh(geometry, *meshes[i]);
+			meshRanges[i] = appendMesh(geometry, *meshes[i]);
 
 			// Clean up raw data
 			for (auto&& [type, buffer] : meshes[i]->mVertexBuffers) {
@@ -175,7 +175,7 @@ namespace GPUDriven {
 
 		if (geometry.mIndices.empty()) {
 			NEO_LOG_W("No geometry was packed");
-			return;
+			return meshRanges;
 		}
 
 		auto floatBuffer = [](const std::vector<float>& data, uint32_t components) {
@@ -204,52 +204,6 @@ namespace GPUDriven {
 		};
 
 		mSharedMesh = resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details);
+		return meshRanges;
 	}
-
-	// One of each mesh, side by side, all drawn from the shared buffers
-	// TODO - this should be in a standalone file
-	void Demo::_drawSharedGeometryPreview(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) const {
-		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [this, cameraEntity](const ResourceManagers& resourceManagers, const ECS& ecs) {
-			TRACY_GPUN("Shared Geometry Preview");
-			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Phong Shader", ShaderBuilder{}
-				.setStage(types::shader::Stage::Vertex, "model.vert")
-				.setStage(types::shader::Stage::Fragment, "phong.frag")
-			);
-			if (!resourceManagers.mShaderManager.isValid(shaderHandle) || !resourceManagers.mMeshManager.isValid(mSharedMesh)) {
-				return;
-			}
-
-			ShaderDefines defines;
-			MakeDefine(DIRECTIONAL_LIGHT);
-			defines.set(DIRECTIONAL_LIGHT);
-			auto& shader = resourceManagers.mShaderManager.resolveDefines(shaderHandle, defines);
-			shader.bind();
-
-			const auto& cameraSpatial = ecs.cGetComponent<SpatialComponent>(cameraEntity);
-			shader.bindUniform("P", ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj());
-			shader.bindUniform("V", cameraSpatial->getView());
-			shader.bindUniform("camPos", cameraSpatial->getPosition());
-
-			auto&& [_, __, light, lightSpatial] = *ecs.getSingleView<MainLightComponent, LightComponent, SpatialComponent>();
-			shader.bindUniform("lightCol", light.mColor);
-			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
-
-			shader.bindUniform("albedo", glm::vec4(0.8f, 0.8f, 0.8f, 1.f));
-
-			// TODO - this should be extracted from a component
-			const Mesh& mesh = resourceManagers.mMeshManager.resolve(mSharedMesh);
-			for (int i = 0; i < kNumMeshes; i++) {
-				// TODO - M should live in a shader buffer
-				glm::mat4 M = glm::translate(glm::mat4(1.f), glm::vec3((i - 1) * 1.5f, 0.f, 49.f));
-				M = glm::rotate(M, 0.6f, glm::normalize(glm::vec3(1.f, 1.f, 0.f)));
-				shader.bindUniform("M", M);
-				shader.bindUniform("N", glm::mat3(M));
-
-				// Mesh::draw takes the index offset in bytes
-				const MeshRange& range = mMeshRanges[i];
-				mesh.draw(range.mIndexCount, range.mFirstIndex * sizeof(PackedIndex), range.mBaseVertex);
-			}
-		}, "Shared Geometry Preview");
-	}
-
 }
