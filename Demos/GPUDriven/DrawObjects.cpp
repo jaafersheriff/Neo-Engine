@@ -60,6 +60,10 @@ namespace GPUDriven {
 			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(scene.mMesh);
 			glBindVertexArray(sharedMesh.mVAOID);
 
+			// TEMPORARY - raw GL, because neo::ShaderBarrier has no command barrier type yet. 
+			// ShaderBarrier should'n even be extended with command barrier. Put it next to Mesh::drawIndirect or whatever
+			glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
+
 			// Single GL call, using command buffer for GPU driven draws
 			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resourceManagers.mShaderBufferManager.resolve(scene.mCommands).mBufferID);
 			glMultiDrawElementsIndirect(

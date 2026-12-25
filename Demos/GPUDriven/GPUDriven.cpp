@@ -1,4 +1,5 @@
 #include "GPUDriven.hpp"
+#include "BuildCommands.hpp"
 #include "CollectObjectUpdatesSystem.hpp"
 #include "DrawCommand.hpp"
 #include "DrawObjects.hpp"
@@ -134,14 +135,15 @@ namespace GPUDriven {
 			return { resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details), meshRanges };
 		}
 
-		// Where an entity's mesh landed in the shared mesh, or nullptr if it isn't in there
-		const MeshRange* _findRange(const MeshHandle& mesh, const std::array<MeshRange, kNumMeshes>& meshRanges) {
+		// Index into the ranges from _loadSharedMesh, or -1 if the mesh isn't in there
+		// TODO - need a new solution once we get to real content
+		int _findMesh(const MeshHandle& mesh) {
 			for (int i = 0; i < kNumMeshes; i++) {
 				if (mesh == MeshHandle(HashedString(kMeshNames[i]))) {
-					return &meshRanges[i];
+					return i;
 				}
 			}
-			return nullptr;
+			return -1;
 		}
 
 		// Snapshots every object entity into GPU buffers, and gives each one an ObjectSlotComponent
@@ -154,43 +156,51 @@ namespace GPUDriven {
 			scene.mMesh = mesh;
 
 			std::vector<ObjectData> objects;
-			std::vector<DrawCommand> commands;
 			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
-				const MeshRange* range = _findRange(meshComponent.mMeshHandle, meshRanges);
-				if (!range) {
+				const int meshIndex = _findMesh(meshComponent.mMeshHandle);
+				if (meshIndex < 0) {
 					continue;
 				}
 
 				uint32_t slot = static_cast<uint32_t>(objects.size());
 				ecs.addComponent<ObjectSlotComponent>(entity, slot);
-				objects.push_back(ObjectData{ spatial.getModelMatrix(), material.mAlbedoColor });
-				commands.push_back(DrawCommand{ range->mIndexCount, 1, range->mFirstIndex, range->mBaseVertex, slot });
-				scene.mNumPrimitives += range->mIndexCount / 3;
+				objects.push_back(ObjectData{ spatial.getModelMatrix(), material.mAlbedoColor, static_cast<uint32_t>(meshIndex) });
+				scene.mNumPrimitives += meshRanges[meshIndex].mIndexCount / 3;
 			}
-			scene.mNumCommands = static_cast<uint32_t>(commands.size());
-			if (commands.empty()) {
+			scene.mNumCommands = static_cast<uint32_t>(objects.size());
+			if (objects.empty()) {
 				NEO_LOG_W("No objects to draw");
 				return scene;
 			}
 
-			// asyncLoad copies the data
+			// Per-object data - essentially stripping the ECS components down to just the per-draw-relevant bits
 			ShaderBufferLoadDetails objectDetails;
 			objectDetails.mByteSize = static_cast<uint32_t>(objects.size() * sizeof(ObjectData));
 			objectDetails.mData = reinterpret_cast<const uint8_t*>(objects.data());
 			scene.mObjects = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), objectDetails);
 
-			// A GL buffer has no fixed type, so a ShaderBuffer can hold commands too
+			// Incremental updates to Objects buffer
+			// TODO - should this be moved to the update system?
+			const std::vector<ObjectUpdate> updates(objects.size()); // Prep for worst case, where every object moves
+			ShaderBufferLoadDetails updateDetails;
+			updateDetails.mByteSize = static_cast<uint32_t>(updates.size() * sizeof(ObjectUpdate));
+			updateDetails.mData = reinterpret_cast<const uint8_t*>(updates.data());
+			scene.mUpdates = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), updateDetails);
+
+			// Filled by buildCommands every frame. Zeroes until then, which draw nothing
+			// TODO - ownership is weird. This could live in the actual renderer module
+			const std::vector<DrawCommand> commands(objects.size()); // Prep for worst-case, all objects are drawn
 			ShaderBufferLoadDetails commandDetails;
 			commandDetails.mByteSize = static_cast<uint32_t>(commands.size() * sizeof(DrawCommand));
 			commandDetails.mData = reinterpret_cast<const uint8_t*>(commands.data());
 			scene.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Commands"), commandDetails);
 
-			// Overwritten every frame. Sized for the worst case, where every object moves
-			const std::vector<ObjectUpdate> updates(objects.size());
-			ShaderBufferLoadDetails updateDetails;
-			updateDetails.mByteSize = static_cast<uint32_t>(updates.size() * sizeof(ObjectUpdate));
-			updateDetails.mData = reinterpret_cast<const uint8_t*>(updates.data());
-			scene.mUpdates = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), updateDetails);
+			// Where each mesh lives inside the packed geometry
+			// TODO - this can move to _loadSharedMesh
+			ShaderBufferLoadDetails rangeDetails;
+			rangeDetails.mByteSize = static_cast<uint32_t>(meshRanges.size() * sizeof(MeshRange));
+			rangeDetails.mData = reinterpret_cast<const uint8_t*>(meshRanges.data());
+			scene.mMeshRanges = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), rangeDetails);
 
 			return scene;
 		}
@@ -259,6 +269,7 @@ namespace GPUDriven {
 		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
 		if (params.mGPUDriven && ecs.has<GPUSceneComponent>()) {
 			scatterObjects(renderPasses);
+			buildCommands(renderPasses);
 			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
@@ -279,6 +290,7 @@ namespace GPUDriven {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
+						resourceManagers.mShaderBufferManager.discard(scene.mMeshRanges);
 						resourceManagers.mShaderBufferManager.discard(scene.mUpdates);
 						ecs.removeEntity(entity);
 					}

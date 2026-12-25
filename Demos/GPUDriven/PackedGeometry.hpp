@@ -32,6 +32,7 @@ namespace GPUDriven {
 		uint32_t mFirstIndex = 0; // In indices, not bytes
 		int32_t mBaseVertex = 0;  // In vertices, not floats or bytes
 	};
+	static_assert(sizeof(MeshRange) == 12, "Must match MeshRange in buildCommands.compute");
 
 	// Append a mesh to the packed geometry and return where it landed
 	MeshRange appendMesh(PackedGeometry& geometry, const neo::MeshLoadDetails& mesh);

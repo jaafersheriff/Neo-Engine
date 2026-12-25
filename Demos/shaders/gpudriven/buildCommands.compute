@@ -1,0 +1,47 @@
+#include "gpudriven/objectData.glsl"
+
+// Matches PackedGeometry.hpp
+struct MeshRange {
+	uint indexCount;
+	uint firstIndex;
+	int baseVertex;
+};
+
+// Matches DrawCommand.hpp. OpenGL reads this layout, so the order is fixed
+struct DrawCommand {
+	uint indexCount;
+	uint instanceCount;
+	uint firstIndex;
+	int baseVertex;
+	uint baseInstance;
+};
+
+layout(std430, binding = 0) readonly buffer Objects {
+	ObjectData objects[];
+};
+
+layout(std430, binding = 1) readonly buffer MeshRanges {
+	MeshRange meshRanges[];
+};
+
+layout(std430, binding = 2) writeonly buffer Commands {
+	DrawCommand commands[];
+};
+
+uniform uint numObjects;
+
+layout(local_size_x = 64) in; // Must match kGroupSize in BuildCommands.cpp
+
+void main() {
+	uint index = uint(gl_GlobalInvocationID.x);
+	if (index >= numObjects) {
+		return;
+	}
+
+	MeshRange range = meshRanges[objects[index].meshIndex];
+	commands[index].indexCount = range.indexCount;
+	commands[index].instanceCount = 1u;
+	commands[index].firstIndex = range.firstIndex;
+	commands[index].baseVertex = range.baseVertex;
+	commands[index].baseInstance = index; // object ID
+}
