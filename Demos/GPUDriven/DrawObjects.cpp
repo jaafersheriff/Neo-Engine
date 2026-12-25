@@ -1,6 +1,10 @@
 #include "DrawObjects.hpp"
 #include "DrawCommand.hpp"
-#include "GPUSceneComponent.hpp"
+#include "GPUDrawCommands.hpp"
+#include "GPUMaterials.hpp"
+#include "GPUMeshes.hpp"
+#include "GPUObjects.hpp"
+#include "GPUTextures.hpp"
 
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
@@ -24,11 +28,11 @@ namespace GPUDriven {
 	void drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) {
 		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
-			const auto sceneView = ecs.cGetComponent<GPUSceneComponent>();
+			const auto sceneView = ecs.getSingleView<GPUMeshesComponent, GPUTexturesComponent, GPUMaterialsComponent, GPUObjectsComponent, GPUDrawCommandsComponent>();
 			if (!sceneView) {
 				return;
 			}
-			const auto& scene = std::get<1>(*sceneView);
+			const auto& [sceneEntity, meshes, textures, materials, objects, drawCommands] = *sceneView;
 
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Object Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Vertex, "gpudriven/object.vert")
@@ -36,12 +40,12 @@ namespace GPUDriven {
 			);
 
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mObjects)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mMaterials)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mTextures)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mCommands)
-				|| !resourceManagers.mShaderBufferManager.isValid(scene.mDrawCount)
-				|| !resourceManagers.mMeshManager.isValid(scene.mMesh)) {
+				|| !resourceManagers.mShaderBufferManager.isValid(objects.mObjects)
+				|| !resourceManagers.mShaderBufferManager.isValid(materials.mMaterials)
+				|| !resourceManagers.mShaderBufferManager.isValid(textures.mTextures)
+				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mCommands)
+				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCount)
+				|| !resourceManagers.mMeshManager.isValid(meshes.mMesh)) {
 				return;
 			}
 
@@ -57,12 +61,12 @@ namespace GPUDriven {
 			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
 
 			// Per-draw data. The vertex shader finds the object, the fragment shader finds the object's material
-			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(scene.mObjects), types::shader::Access::Read);
-			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(scene.mMaterials), types::shader::Access::Read);
-			auto textureBarrier = shader.bindShaderBuffer("Textures", resourceManagers.mShaderBufferManager.resolve(scene.mTextures), types::shader::Access::Read);
+			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(objects.mObjects), types::shader::Access::Read);
+			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(materials.mMaterials), types::shader::Access::Read);
+			auto textureBarrier = shader.bindShaderBuffer("Textures", resourceManagers.mShaderBufferManager.resolve(textures.mTextures), types::shader::Access::Read);
 
 			// Single mesh for all draws
-			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(scene.mMesh);
+			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(meshes.mMesh);
 			glBindVertexArray(sharedMesh.mVAOID);
 
 			// TEMPORARY - raw GL, because neo::ShaderBarrier has no command barrier type yet. 
@@ -70,14 +74,14 @@ namespace GPUDriven {
 			glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
 
 			// Single GL call, using command buffer for GPU driven draws
-			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resourceManagers.mShaderBufferManager.resolve(scene.mCommands).mBufferID);
-			glBindBuffer(GL_PARAMETER_BUFFER, resourceManagers.mShaderBufferManager.resolve(scene.mDrawCount).mBufferID);
+			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands).mBufferID);
+			glBindBuffer(GL_PARAMETER_BUFFER, resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCount).mBufferID);
 			glMultiDrawElementsIndirectCount(
 				GL_TRIANGLES,
 				sharedMesh.getIBO().format, // GL buffer type
 				nullptr, // offset into command buffer
 				0, // offset of the count inside the parameter buffer
-				static_cast<GLsizei>(scene.mNumObjects),
+				static_cast<GLsizei>(drawCommands.mMaxCommands),
 				sizeof(DrawCommand) // stride
 			);
 			glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);

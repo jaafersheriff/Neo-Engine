@@ -6,7 +6,7 @@
 
 namespace GPUDriven {
 
-	// Where this entity's ObjectData lives in GPUSceneComponent::mObjects
+	// Where this entity's ObjectData lives in GPUObjectsComponent::mObjects
 	// Attached to every object, moving or not, for as long as the GPU scene exists
 	START_COMPONENT(ObjectSlotComponent);
 		ObjectSlotComponent(uint32_t slot)

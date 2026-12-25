@@ -1,5 +1,5 @@
 #include "CollectObjectUpdatesSystem.hpp"
-#include "GPUSceneComponent.hpp"
+#include "GPUObjects.hpp"
 #include "ObjectSlotComponent.hpp"
 #include "ObjectUpdate.hpp"
 
@@ -20,13 +20,13 @@ namespace GPUDriven {
 		TRACY_ZONEN("CollectObjectUpdatesSystem");
 
 		// While GPU driven is off, flags just stay raised. Nothing is missed when it comes back on
-		auto sceneView = ecs.getComponent<GPUSceneComponent>();
-		if (!sceneView) {
+		auto objectsView = ecs.getComponent<GPUObjectsComponent>();
+		if (!objectsView) {
 			return;
 		}
-		auto& scene = std::get<1>(*sceneView);
+		auto& objects = std::get<1>(*objectsView);
 
-		scene.mNumUpdates = 0;
+		objects.mNumUpdates = 0;
 
 		// Transactions only drain while rendering, so they would pile up while minimized. Leave the flags raised until
 		// the last list is uploaded
@@ -56,9 +56,9 @@ namespace GPUDriven {
 			return;
 		}
 
-		scene.mNumUpdates = static_cast<uint32_t>(updates->size());
+		objects.mNumUpdates = static_cast<uint32_t>(updates->size());
 		mPendingUpdates = updates;
-		resourceManagers.mShaderBufferManager.transact(scene.mUpdates, [updates](ShaderBuffer& buffer) {
+		resourceManagers.mShaderBufferManager.transact(objects.mUpdates, [updates](ShaderBuffer& buffer) {
 			buffer.update(static_cast<uint32_t>(updates->size() * sizeof(ObjectUpdate)), reinterpret_cast<const uint8_t*>(updates->data()));
 		});
 	}
