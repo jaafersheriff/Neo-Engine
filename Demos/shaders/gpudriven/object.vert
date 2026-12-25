@@ -12,12 +12,12 @@ uniform mat4 V;
 
 out vec4 fragPos;
 out vec3 fragNor;
-flat out vec4 fragAlbedo;
+flat out uint fragMaterialIndex;
 
 void main() {
 	ObjectData object = objects[gl_BaseInstance];
 	fragPos = object.M * vec4(vertPos, 1.0);
 	fragNor = mat3(object.M) * vertNor;
-	fragAlbedo = object.albedo;
+	fragMaterialIndex = object.materialIndex;
 	gl_Position = P * V * fragPos;
 }

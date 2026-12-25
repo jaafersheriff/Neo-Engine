@@ -22,6 +22,8 @@ namespace GPUDriven {
 	// Long term, a revamped Messenger should deliver transform changes instead, replacing both the flag and the scan
 	// Today's isn't suited to it: SpatialComponent doesn't know its entity, each message takes a global lock, and
 	// several writes to one transform send duplicates
+	//
+	// TODO - live material edits: only transforms are collected. MaterialComponent needs the same treatment, see MaterialData.hpp
 	class CollectObjectUpdatesSystem : public neo::System {
 	public:
 		CollectObjectUpdatesSystem() :

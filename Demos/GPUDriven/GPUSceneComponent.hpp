@@ -12,6 +12,9 @@ namespace GPUDriven {
 		neo::MeshHandle mMesh; // Every mesh, packed into one
 		neo::ShaderBufferHandle mMeshRanges; // MeshRange per mesh, indexed by ObjectData::mMeshIndex
 
+		neo::ShaderBufferHandle mMaterials; // MaterialData per distinct material, indexed by ObjectData::mMaterialIndex
+		uint32_t mNumMaterials = 0;
+
 		neo::ShaderBufferHandle mObjects; // ObjectData per object, indexed by ObjectSlotComponent::mSlot
 		uint32_t mNumObjects = 0; // Size of mObjects - how many distinct objects in the scene
 

@@ -25,5 +25,5 @@ void main() {
 	}
 
 	objects[updates[index].slot].M = updates[index].M;
-	// TODO - ignore albedo, assuming it's unchanging. But ImGui could change it....
+	// TODO - live material edits: materialIndex is never updated, see MaterialData.hpp
 }

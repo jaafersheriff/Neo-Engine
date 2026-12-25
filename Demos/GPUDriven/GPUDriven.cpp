@@ -5,6 +5,7 @@
 #include "DrawObjects.hpp"
 #include "GPUDrivenParamsComponent.hpp"
 #include "GPUSceneComponent.hpp"
+#include "MaterialData.hpp"
 #include "ObjectData.hpp"
 #include "ObjectSlotComponent.hpp"
 #include "ObjectUpdate.hpp"
@@ -52,6 +53,7 @@ namespace GPUDriven {
 	namespace {
 		const glm::ivec3 kGridSize(20, 20, 25); // 10,000 total
 		constexpr float kGridSpacing = 3.f;
+		constexpr int kColorSteps = 4; // Per axis, so 64 distinct colors
 
 		// Same order as the ranges from _loadSharedMesh
 		constexpr const char* kMeshNames[] = { "cube", "sphere", "icosahedron" };
@@ -65,8 +67,10 @@ namespace GPUDriven {
 						const glm::vec3 cell(x, y, z);
 						const glm::vec3 position = (cell - lastCell / 2.f) * kGridSpacing;
 
+						// Every entity owns its material, but only a few are distinct
+						const glm::vec3 colorStep(glm::ivec3(x, y, z) * kColorSteps / kGridSize);
 						MaterialComponent material;
-						material.mAlbedoColor = glm::vec4(0.2f + 0.8f * cell / lastCell, 1.f);
+						material.mAlbedoColor = glm::vec4(0.2f + 0.8f * colorStep / static_cast<float>(kColorSteps - 1), 1.f);
 
 						ECS::EntityBuilder builder;
 						builder.attachComponent<SpatialComponent>(position)
@@ -155,6 +159,23 @@ namespace GPUDriven {
 			return -1;
 		}
 
+		// Index of this material in the list. Adds it if no equal one is in there yet
+		// TODO - need a new solution once we get to real content
+		uint32_t _findOrAddMaterial(std::vector<MaterialData>& materials, const MaterialComponent& material) {
+			if (materials.empty()) {
+				materials.push_back(MaterialData{ material.mAlbedoColor });
+			}
+
+			for (size_t i = 0; i < materials.size(); i++) {
+				if (materials[i].mAlbedo == material.mAlbedoColor) { // TODO - use some specialized comparator between GPU MaterialData and ECS/CPU MaterialComponent.. or concot some deduplication or drain system between the two that also handles material updates
+					return static_cast<uint32_t>(i);
+				}
+			}
+
+			materials.push_back(MaterialData{ material.mAlbedoColor });
+			return static_cast<uint32_t>(materials.size() - 1);
+		}
+
 		// Snapshots every object entity into GPU buffers, and gives each one an ObjectSlotComponent
 		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
 		// Anything that moves afterwards is handled by CollectObjectUpdatesSystem and scatterObjects
@@ -163,15 +184,19 @@ namespace GPUDriven {
 			std::tie(scene.mMesh, scene.mMeshRanges) = _loadSharedMesh(resourceManagers);
 
 			std::vector<ObjectData> objects;
+			std::vector<MaterialData> materialData; // Distinct ones only
 			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
 				const int meshIndex = _findMesh(meshComponent.mMeshHandle);
 				if (meshIndex < 0) {
 					continue;
 				}
 
+				// TODO - live material edits: the link from entity to material is only made here, see MaterialData.hpp
+				const uint32_t materialIndex = _findOrAddMaterial(materialData, material);
+
 				uint32_t slot = static_cast<uint32_t>(objects.size());
 				ecs.addComponent<ObjectSlotComponent>(entity, slot);
-				objects.push_back(ObjectData{ spatial.getModelMatrix(), material.mAlbedoColor, static_cast<uint32_t>(meshIndex) });
+				objects.push_back(ObjectData{ spatial.getModelMatrix(), static_cast<uint32_t>(meshIndex), materialIndex });
 			}
 			scene.mNumObjects = static_cast<uint32_t>(objects.size());
 			if (objects.empty()) {
@@ -184,6 +209,13 @@ namespace GPUDriven {
 			objectDetails.mByteSize = static_cast<uint32_t>(objects.size() * sizeof(ObjectData));
 			objectDetails.mData = reinterpret_cast<const uint8_t*>(objects.data());
 			scene.mObjects = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), objectDetails);
+
+			// Per-material data, shared between objects
+			scene.mNumMaterials = static_cast<uint32_t>(materialData.size());
+			ShaderBufferLoadDetails materialDetails;
+			materialDetails.mByteSize = static_cast<uint32_t>(materialData.size() * sizeof(MaterialData));
+			materialDetails.mData = reinterpret_cast<const uint8_t*>(materialData.data());
+			scene.mMaterials = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), materialDetails);
 
 			// Incremental updates to Objects buffer
 			// TODO - should this be moved to the update system?
@@ -298,6 +330,7 @@ namespace GPUDriven {
 					for (auto&& [entity, scene] : ecs.getView<GPUSceneComponent>().each()) {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
+						resourceManagers.mShaderBufferManager.discard(scene.mMaterials);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
 						resourceManagers.mShaderBufferManager.discard(scene.mDrawCount);
 						resourceManagers.mShaderBufferManager.discard(scene.mMeshRanges);
@@ -323,6 +356,7 @@ namespace GPUDriven {
 		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
 			const auto& scene = std::get<1>(*sceneView);
 			ImGui::Text("Objects: %u", scene.mNumObjects);
+			ImGui::Text("Materials: %u", scene.mNumMaterials);
 			ImGui::Text("Moved: %u", scene.mNumUpdates);
 		}
 	}
