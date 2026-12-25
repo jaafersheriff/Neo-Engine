@@ -1,4 +1,3 @@
-// TODO - this file should be PackedGeometry.cpp
 #include "PackedGeometry.hpp"
 
 #include "Util/Assert.hpp"

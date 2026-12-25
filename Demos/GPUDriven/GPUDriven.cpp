@@ -1,5 +1,10 @@
 #include "GPUDriven.hpp"
+#include "DrawCommand.hpp"
+#include "DrawObjects.hpp"
 #include "GPUDrivenParamsComponent.hpp"
+#include "GPUSceneComponent.hpp"
+#include "ObjectData.hpp"
+#include "PackedGeometry.hpp"
 #include "Engine/Engine.hpp"
 
 #include "ECS/ECS.hpp"
@@ -25,6 +30,11 @@
 
 #include "Util/HashedString.hpp"
 
+#include <array>
+#include <iterator>
+#include <utility>
+#include <vector>
+
 using namespace neo;
 
 /* Game object definitions */
@@ -32,11 +42,149 @@ using namespace neo;
 namespace GPUDriven {
 
 	namespace {
-		constexpr int kGridSize = 10; // Objects per axis, so 1,000 total
+		const glm::ivec3 kGridSize(20, 20, 25); // 10,000 total
 		constexpr float kGridSpacing = 3.f;
 
-		// Same order as the ranges from Demo::_initSharedGeometry
+		// Same order as the ranges from _loadSharedMesh
 		constexpr const char* kMeshNames[] = { "cube", "sphere", "icosahedron" };
+		constexpr int kNumMeshes = static_cast<int>(std::size(kMeshNames));
+
+		// A static grid. Nothing is random, so both paths always get the same objects
+		// Calls fn(const SpatialComponent&, const glm::vec4& albedo, int meshIndex) for each one
+		template<typename Fn>
+		void _forEachObject(Fn&& fn) {
+			const glm::vec3 lastCell(kGridSize - 1);
+			for (int z = 0; z < kGridSize.z; z++) {
+				for (int y = 0; y < kGridSize.y; y++) {
+					for (int x = 0; x < kGridSize.x; x++) {
+						const glm::vec3 cell(x, y, z);
+						fn(
+							SpatialComponent((cell - lastCell / 2.f) * kGridSpacing),
+							glm::vec4(0.2f + 0.8f * cell / lastCell, 1.f),
+							(x + y + z) % kNumMeshes
+						);
+					}
+				}
+			}
+		}
+
+		// The ECS pipeline's copy of the objects. Only exists while that path is drawing
+		void _createEntities(ECS& ecs) {
+			_forEachObject([&ecs](const SpatialComponent& spatial, const glm::vec4& albedo, int meshIndex) {
+				MaterialComponent material;
+				material.mAlbedoColor = albedo;
+				ecs.submitEntity(std::move(ECS::EntityBuilder{}
+					.attachComponent<SpatialComponent>(spatial)
+					.attachComponent<MeshComponent>(HashedString(kMeshNames[meshIndex]))
+					.attachComponent<PhongRenderComponent>()
+					.attachComponent<OpaqueComponent>()
+					.attachComponent<MaterialComponent>(material)
+				));
+			});
+		}
+
+		void _removeEntities(ECS& ecs) {
+			for (auto entity : ecs.getView<PhongRenderComponent, OpaqueComponent>()) {
+				ecs.removeEntity(entity);
+			}
+		}
+
+		// Packs every mesh into one. Returns it, and where each mesh landed inside it
+		std::pair<MeshHandle, std::array<MeshRange, kNumMeshes>> _loadSharedMesh(const ResourceManagers& resourceManagers) {
+			// The same generators and arguments as Engine::_createPrefabs
+			const std::unique_ptr<MeshLoadDetails> meshes[kNumMeshes] = {
+				// Need to call these directly to extract the raw vert data
+				prefabs::generateCube(),
+				prefabs::generateSphere(2),
+				prefabs::generateIcosahedron(),
+			};
+
+			std::array<MeshRange, kNumMeshes> meshRanges;
+			PackedGeometry geometry;
+			for (int i = 0; i < kNumMeshes; i++) {
+				meshRanges[i] = appendMesh(geometry, *meshes[i]);
+
+				// Clean up raw data
+				for (auto&& [type, buffer] : meshes[i]->mVertexBuffers) {
+					delete[] buffer.mData;
+				}
+				delete[] meshes[i]->mElementBuffer->mData;
+			}
+
+			if (geometry.mIndices.empty()) {
+				NEO_LOG_W("No geometry was packed");
+				return { MeshHandle{}, meshRanges };
+			}
+
+			auto floatBuffer = [](const std::vector<float>& data, uint32_t components) {
+				return MeshLoadDetails::VertexBuffer{
+					components,
+					0,
+					types::ByteFormats::Float,
+					false,
+					static_cast<uint32_t>(data.size()),
+					0,
+					static_cast<uint32_t>(data.size() * sizeof(float)),
+					reinterpret_cast<const uint8_t*>(data.data())
+				};
+			};
+
+			MeshLoadDetails details;
+			details.mPrimtive = types::mesh::Primitive::Triangles;
+			details.mVertexBuffers[types::mesh::VertexType::Position] = floatBuffer(geometry.mPositions, 3);
+			details.mVertexBuffers[types::mesh::VertexType::Normal] = floatBuffer(geometry.mNormals, 3);
+			details.mVertexBuffers[types::mesh::VertexType::Texture0] = floatBuffer(geometry.mUVs, 2);
+			details.mElementBuffer = {
+				static_cast<uint32_t>(geometry.mIndices.size()),
+				kPackedIndexFormat,
+				static_cast<uint32_t>(geometry.mIndices.size() * sizeof(PackedIndex)),
+				reinterpret_cast<const uint8_t*>(geometry.mIndices.data())
+			};
+
+			return { resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details), meshRanges };
+		}
+
+		// The GPU driven copy of the objects. Only exists while that path is drawing, because
+		// unused shader buffers are evicted after a few frames. No CPU copy is kept
+		GPUSceneComponent _loadScene(const ResourceManagers& resourceManagers) {
+			const auto [mesh, meshRanges] = _loadSharedMesh(resourceManagers);
+
+			GPUSceneComponent scene;
+			scene.mMesh = mesh;
+
+			std::vector<ObjectData> objects;
+			std::vector<DrawCommand> commands;
+			_forEachObject([&, &meshRanges = meshRanges](const SpatialComponent& spatial, const glm::vec4& albedo, int meshIndex) {
+				const MeshRange& range = meshRanges[meshIndex];
+				objects.push_back(ObjectData{
+					spatial.getModelMatrix(),
+					albedo
+				});
+				commands.push_back(DrawCommand{
+					range.mIndexCount,
+					1, // instance count
+					range.mFirstIndex,
+					range.mBaseVertex,
+					static_cast<uint32_t>(objects.size() - 1) // index in objects
+				});
+				scene.mNumPrimitives += range.mIndexCount / 3;
+			});
+			scene.mNumCommands = static_cast<uint32_t>(commands.size());
+
+			// asyncLoad copies the data
+			ShaderBufferLoadDetails objectDetails;
+			objectDetails.mByteSize = static_cast<uint32_t>(objects.size() * sizeof(ObjectData));
+			objectDetails.mData = reinterpret_cast<const uint8_t*>(objects.data());
+			scene.mObjects = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), objectDetails);
+
+			// A GL buffer has no fixed type, so a ShaderBuffer can hold commands too
+			ShaderBufferLoadDetails commandDetails;
+			commandDetails.mByteSize = static_cast<uint32_t>(commands.size() * sizeof(DrawCommand));
+			commandDetails.mData = reinterpret_cast<const uint8_t*>(commands.data());
+			scene.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Draw Commands"), commandDetails);
+
+			return scene;
+		}
 	}
 
 	IDemo::Config Demo::getConfig() const {
@@ -46,14 +194,15 @@ namespace GPUDriven {
 	}
 
 	void Demo::init(ECS& ecs, ResourceManagers& resourceManagers) {
-		const std::array<MeshRange, kNumMeshes> meshRanges = _initSharedGeometry(resourceManagers);
+		NEO_UNUSED(resourceManagers);
+
 		ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUDrivenParamsComponent>()));
 
 		/* Camera */
 		{
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Camera")
-				.attachComponent<SpatialComponent>(glm::vec3(0.f, 0.f, 55.f), glm::vec3(1.f))
+				.attachComponent<SpatialComponent>(glm::vec3(0.f, 0.f, 110.f), glm::vec3(1.f))
 				.attachComponent<CameraComponent>(1.f, 200.f, CameraComponent::Perspective{ 45.f, 1.f })
 				.attachComponent<CameraControllerComponent>(0.4f, 7.f)
 				.attachComponent<MainCameraComponent>()
@@ -73,47 +222,8 @@ namespace GPUDriven {
 			));
 		}
 
-		/* A static grid. Nothing is random, so every run renders the same image */
-		// Every object exists twice until 2d: as an ECS entity, and in mObjects
-		mObjects.clear();
-		mCommands.clear();
-		mNumPrimitives = 0;
-		constexpr float kGridCenter = (kGridSize - 1) / 2.f;
-		for (int z = 0; z < kGridSize; z++) {
-			for (int y = 0; y < kGridSize; y++) {
-				for (int x = 0; x < kGridSize; x++) {
-					const glm::vec3 cell(x, y, z);
-					const int meshIndex = (x + y + z) % kNumMeshes;
-
-					// CPU draws
-					const SpatialComponent spatial((cell - kGridCenter) * kGridSpacing);
-					MaterialComponent material;
-					material.mAlbedoColor = glm::vec4(0.2f + 0.8f * cell / static_cast<float>(kGridSize - 1), 1.f);
-
-					// GPU driven draws
-					mObjects.push_back(ObjectData{
-						spatial.getModelMatrix(),
-						material.mAlbedoColor
-					});
-					mCommands.push_back(DrawCommand{
-						meshRanges[meshIndex].mIndexCount,
-						1, // instance count
-						meshRanges[meshIndex].mFirstIndex,
-						static_cast<int32_t>(meshRanges[meshIndex].mBaseVertex),
-						static_cast<uint32_t>(mObjects.size() - 1) // index in mObjects, which is being written to in this loop
-					});
-					mNumPrimitives += meshRanges[meshIndex].mIndexCount / 3;
-
-					ecs.submitEntity(std::move(ECS::EntityBuilder{}
-						.attachComponent<SpatialComponent>(spatial)
-						.attachComponent<MeshComponent>(HashedString(kMeshNames[meshIndex]))
-						.attachComponent<PhongRenderComponent>()
-						.attachComponent<OpaqueComponent>()
-						.attachComponent<MaterialComponent>(material)
-					));
-				}
-			}
-		}
+		/* Objects. The demo starts with GPU driven off, and imGuiEditor swaps these for a GPUSceneComponent */
+		_createEntities(ecs);
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
@@ -136,7 +246,7 @@ namespace GPUDriven {
 
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
 		if (params.mGPUDriven) {
-			_drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
+			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 		else {
 			drawPhong<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
@@ -144,66 +254,24 @@ namespace GPUDriven {
 	}
 
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {
-		NEO_UNUSED(resourceManagers);
 		if (auto paramsView = ecs.getComponent<GPUDrivenParamsComponent>()) {
-			ImGui::Checkbox("GPU driven", &std::get<1>(*paramsView).mGPUDriven);
-		}
-		ImGui::Text("Objects: %d", static_cast<int>(mObjects.size()));
-		ImGui::Text("Commands: %d", static_cast<int>(mCommands.size()));
-	}
-
-	std::array<MeshRange, Demo::kNumMeshes> Demo::_initSharedGeometry(const ResourceManagers& resourceManagers) {
-		// The same generators and arguments as Engine::_createPrefabs
-		const std::unique_ptr<MeshLoadDetails> meshes[kNumMeshes] = {
-			// Need to call these directly to extract the raw vert data
-			prefabs::generateCube(),
-			prefabs::generateSphere(2),
-			prefabs::generateIcosahedron(),
-		};
-
-		std::array<MeshRange, kNumMeshes> meshRanges;
-		PackedGeometry geometry;
-		for (int i = 0; i < kNumMeshes; i++) {
-			meshRanges[i] = appendMesh(geometry, *meshes[i]);
-
-			// Clean up raw data
-			for (auto&& [type, buffer] : meshes[i]->mVertexBuffers) {
-				delete[] buffer.mData;
+			auto& params = std::get<1>(*paramsView);
+			if (ImGui::Checkbox("GPU driven", &params.mGPUDriven)) {
+				// Entities are created and removed on the next flush, so the first frame after a switch is empty
+				if (params.mGPUDriven) {
+					_removeEntities(ecs);
+					ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUSceneComponent>(_loadScene(resourceManagers))));
+				}
+				else {
+					for (auto entity : ecs.getView<GPUSceneComponent>()) {
+						ecs.removeEntity(entity);
+					}
+					_createEntities(ecs);
+				}
 			}
-			delete[] meshes[i]->mElementBuffer->mData;
 		}
-
-		if (geometry.mIndices.empty()) {
-			NEO_LOG_W("No geometry was packed");
-			return meshRanges;
+		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
+			ImGui::Text("Commands: %u", std::get<1>(*sceneView).mNumCommands);
 		}
-
-		auto floatBuffer = [](const std::vector<float>& data, uint32_t components) {
-			return MeshLoadDetails::VertexBuffer{
-				components,
-				0,
-				types::ByteFormats::Float,
-				false,
-				static_cast<uint32_t>(data.size()),
-				0,
-				static_cast<uint32_t>(data.size() * sizeof(float)),
-				reinterpret_cast<const uint8_t*>(data.data())
-			};
-		};
-
-		MeshLoadDetails details;
-		details.mPrimtive = types::mesh::Primitive::Triangles;
-		details.mVertexBuffers[types::mesh::VertexType::Position] = floatBuffer(geometry.mPositions, 3);
-		details.mVertexBuffers[types::mesh::VertexType::Normal] = floatBuffer(geometry.mNormals, 3);
-		details.mVertexBuffers[types::mesh::VertexType::Texture0] = floatBuffer(geometry.mUVs, 2);
-		details.mElementBuffer = {
-			static_cast<uint32_t>(geometry.mIndices.size()),
-			kPackedIndexFormat,
-			static_cast<uint32_t>(geometry.mIndices.size() * sizeof(PackedIndex)),
-			reinterpret_cast<const uint8_t*>(geometry.mIndices.data())
-		};
-
-		mSharedMesh = resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details);
-		return meshRanges;
 	}
 }

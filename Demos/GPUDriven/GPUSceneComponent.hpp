@@ -1,0 +1,18 @@
+#pragma once
+
+#include "ECS/Component/Component.hpp"
+
+#include "ResourceManager/MeshManager.hpp"
+#include "ResourceManager/ShaderBufferManager.hpp"
+
+namespace GPUDriven {
+
+	// Everything the GPU driven path draws. Handles only, because components are cloned every frame
+	START_COMPONENT(GPUSceneComponent);
+		neo::MeshHandle mMesh; // Every mesh, packed into one
+		neo::ShaderBufferHandle mObjects; // ObjectData per object
+		neo::ShaderBufferHandle mCommands; // DrawCommand per object
+		uint32_t mNumCommands = 0;
+		uint32_t mNumPrimitives = 0; // Across every object, for the frame stats
+	END_COMPONENT();
+}
