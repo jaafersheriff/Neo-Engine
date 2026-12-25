@@ -13,6 +13,7 @@
 
 static int sCurrentDemo = 0;
 static std::vector<neo::IDemo*> sDemos = {
+	new GPUDriven::Demo(),
 	new Base::Demo(),
 	new CSM::Demo(),
 	new DeferredPBR::Demo(),
@@ -20,7 +21,6 @@ static std::vector<neo::IDemo*> sDemos = {
 	new Fireworks::Demo(),
 	new Cornell::Demo(),
 	new DrawStress::Demo(),
-	new GPUDriven::Demo(),
 	new NormalVisualizer::Demo(),
 };
 
