@@ -38,6 +38,7 @@ namespace GPUDriven {
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mObjects)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mMaterials)
+				|| !resourceManagers.mShaderBufferManager.isValid(scene.mTextures)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mCommands)
 				|| !resourceManagers.mShaderBufferManager.isValid(scene.mDrawCount)
 				|| !resourceManagers.mMeshManager.isValid(scene.mMesh)) {
@@ -58,6 +59,7 @@ namespace GPUDriven {
 			// Per-draw data. The vertex shader finds the object, the fragment shader finds the object's material
 			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(scene.mObjects), types::shader::Access::Read);
 			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(scene.mMaterials), types::shader::Access::Read);
+			auto textureBarrier = shader.bindShaderBuffer("Textures", resourceManagers.mShaderBufferManager.resolve(scene.mTextures), types::shader::Access::Read);
 
 			// Single mesh for all draws
 			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(scene.mMesh);

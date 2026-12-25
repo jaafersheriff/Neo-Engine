@@ -11,6 +11,7 @@
 #include "ObjectUpdate.hpp"
 #include "PackedGeometry.hpp"
 #include "ScatterObjects.hpp"
+#include "UploadTextureHandles.hpp"
 #include "Engine/Engine.hpp"
 
 #include "ECS/ECS.hpp"
@@ -38,6 +39,7 @@
 
 #include "Util/HashedString.hpp"
 
+#include <algorithm>
 #include <array>
 #include <iterator>
 #include <tuple>
@@ -59,7 +61,18 @@ namespace GPUDriven {
 		constexpr const char* kMeshNames[] = { "cube", "sphere", "icosahedron" };
 		constexpr int kNumMeshes = static_cast<int>(std::size(kMeshNames));
 
-		void _createEntities(ECS& ecs) {
+		// Different sizes on purpose. Bindless doesn't care, a texture array would
+		constexpr const char* kTextureFiles[] = { "grid.png", "decal.png", "mr_krab.png" };
+		constexpr int kNumTextures = static_cast<int>(std::size(kTextureFiles));
+
+		void _createEntities(ECS& ecs, const ResourceManagers& resourceManagers) {
+			std::array<TextureHandle, kNumTextures + 1> albedoMaps; // The last one stays invalid, for objects without a texture
+			for (int i = 0; i < kNumTextures; i++) {
+				TextureFormat format;
+				format.mMipCount = 7; // All that the smallest one has room for
+				albedoMaps[i] = resourceManagers.mTextureManager.asyncLoad(HashedString(kTextureFiles[i]), TextureFiles{ { kTextureFiles[i] }, format });
+			}
+
 			const glm::vec3 lastCell(kGridSize - 1);
 			for (int z = 0; z < kGridSize.z; z++) {
 				for (int y = 0; y < kGridSize.y; y++) {
@@ -71,6 +84,7 @@ namespace GPUDriven {
 						const glm::vec3 colorStep(glm::ivec3(x, y, z) * kColorSteps / kGridSize);
 						MaterialComponent material;
 						material.mAlbedoColor = glm::vec4(0.2f + 0.8f * colorStep / static_cast<float>(kColorSteps - 1), 1.f);
+						material.mAlbedoMap = albedoMaps[(x + 2 * y + z) % albedoMaps.size()];
 
 						ECS::EntityBuilder builder;
 						builder.attachComponent<SpatialComponent>(position)
@@ -159,20 +173,31 @@ namespace GPUDriven {
 			return -1;
 		}
 
+		// Index of this texture in the list. Adds it if it isn't in there yet
+		// TODO - alias Texure Index? Or is that too many texture resource aliases flying around..
+		uint32_t _findOrAddTexture(std::vector<TextureHandle>& textures, const TextureHandle& texture) {
+			for (const TextureHandle& existing : textures) {
+				if (existing == texture) {
+					return static_cast<uint32_t>(&existing - textures.data());
+				}
+			}
+			textures.push_back(texture);
+			return static_cast<uint32_t>(textures.size() - 1);
+		}
+
 		// Index of this material in the list. Adds it if no equal one is in there yet
 		// TODO - need a new solution once we get to real content
-		uint32_t _findOrAddMaterial(std::vector<MaterialData>& materials, const MaterialComponent& material) {
-			if (materials.empty()) {
-				materials.push_back(MaterialData{ material.mAlbedoColor });
-			}
-
+		uint32_t _findOrAddMaterial(std::vector<MaterialData>& materials, const MaterialData& material) {
 			for (size_t i = 0; i < materials.size(); i++) {
-				if (materials[i].mAlbedo == material.mAlbedoColor) { // TODO - use some specialized comparator between GPU MaterialData and ECS/CPU MaterialComponent.. or concot some deduplication or drain system between the two that also handles material updates
+				// TODO - concoct some deduplication or drain system between GPU MaterialData and ECS/CPU MaterialComponent that also handles material updates
+				// TODO - introduce some MaterialData comparator
+				if (materials[i].mAlbedo == material.mAlbedo
+					&& materials[i].mAlbedoTexture == material.mAlbedoTexture) {
 					return static_cast<uint32_t>(i);
 				}
 			}
 
-			materials.push_back(MaterialData{ material.mAlbedoColor });
+			materials.push_back(material);
 			return static_cast<uint32_t>(materials.size() - 1);
 		}
 
@@ -185,6 +210,7 @@ namespace GPUDriven {
 
 			std::vector<ObjectData> objects;
 			std::vector<MaterialData> materialData; // Distinct ones only
+			std::vector<TextureHandle> textures; // Distinct ones only
 			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
 				const int meshIndex = _findMesh(meshComponent.mMeshHandle);
 				if (meshIndex < 0) {
@@ -192,7 +218,9 @@ namespace GPUDriven {
 				}
 
 				// TODO - live material edits: the link from entity to material is only made here, see MaterialData.hpp
-				const uint32_t materialIndex = _findOrAddMaterial(materialData, material);
+				// A texture that hasn't loaded by now is left out until the checkbox is toggled
+				const uint32_t albedoTexture = resourceManagers.mTextureManager.isValid(material.mAlbedoMap) ? _findOrAddTexture(textures, material.mAlbedoMap) : kNoTexture;
+				const uint32_t materialIndex = _findOrAddMaterial(materialData, MaterialData{ material.mAlbedoColor, albedoTexture });
 
 				uint32_t slot = static_cast<uint32_t>(objects.size());
 				ecs.addComponent<ObjectSlotComponent>(entity, slot);
@@ -216,6 +244,19 @@ namespace GPUDriven {
 			materialDetails.mByteSize = static_cast<uint32_t>(materialData.size() * sizeof(MaterialData));
 			materialDetails.mData = reinterpret_cast<const uint8_t*>(materialData.data());
 			scene.mMaterials = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), materialDetails);
+
+			// Per-texture bindless handles, shared between materials. Zeroes until the render thread fills them in
+			// TODO - this is uploading the 'active' textures, extracted from ECS components. We should probably do this alongside asset load?
+			// TODO - this could take the materialData list which already includes all the active textures
+			scene.mNumTextures = static_cast<uint32_t>(textures.size());
+			const std::vector<uint64_t> textureHandles(std::max<size_t>(textures.size(), 1)); // Buffers can't be empty
+			ShaderBufferLoadDetails textureDetails;
+			textureDetails.mByteSize = static_cast<uint32_t>(textureHandles.size() * sizeof(uint64_t));
+			textureDetails.mData = reinterpret_cast<const uint8_t*>(textureHandles.data());
+			scene.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), textureDetails);
+			if (!textures.empty()) {
+				uploadTextureHandles(resourceManagers, scene.mTextures, std::move(textures));
+			}
 
 			// Incremental updates to Objects buffer
 			// TODO - should this be moved to the update system?
@@ -251,8 +292,6 @@ namespace GPUDriven {
 	}
 
 	void Demo::init(ECS& ecs, ResourceManagers& resourceManagers) {
-		NEO_UNUSED(resourceManagers);
-
 		ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUDrivenParamsComponent>()));
 
 		/* Camera */
@@ -280,7 +319,7 @@ namespace GPUDriven {
 		}
 
 		/* Objects */
-		_createEntities(ecs);
+		_createEntities(ecs, resourceManagers);
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
@@ -331,6 +370,7 @@ namespace GPUDriven {
 						// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
 						resourceManagers.mShaderBufferManager.discard(scene.mObjects);
 						resourceManagers.mShaderBufferManager.discard(scene.mMaterials);
+						resourceManagers.mShaderBufferManager.discard(scene.mTextures);
 						resourceManagers.mShaderBufferManager.discard(scene.mCommands);
 						resourceManagers.mShaderBufferManager.discard(scene.mDrawCount);
 						resourceManagers.mShaderBufferManager.discard(scene.mMeshRanges);
@@ -357,6 +397,7 @@ namespace GPUDriven {
 			const auto& scene = std::get<1>(*sceneView);
 			ImGui::Text("Objects: %u", scene.mNumObjects);
 			ImGui::Text("Materials: %u", scene.mNumMaterials);
+			ImGui::Text("Textures: %u", scene.mNumTextures);
 			ImGui::Text("Moved: %u", scene.mNumUpdates);
 		}
 	}

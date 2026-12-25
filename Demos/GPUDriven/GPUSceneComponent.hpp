@@ -15,6 +15,9 @@ namespace GPUDriven {
 		neo::ShaderBufferHandle mMaterials; // MaterialData per distinct material, indexed by ObjectData::mMaterialIndex
 		uint32_t mNumMaterials = 0;
 
+		neo::ShaderBufferHandle mTextures; // 64-bit bindless handle per distinct texture, indexed by MaterialData::mAlbedoTexture
+		uint32_t mNumTextures = 0;
+
 		neo::ShaderBufferHandle mObjects; // ObjectData per object, indexed by ObjectSlotComponent::mSlot
 		uint32_t mNumObjects = 0; // Size of mObjects - how many distinct objects in the scene
 
