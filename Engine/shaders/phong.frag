@@ -1,6 +1,7 @@
 #include "alphaDiscard.glsl"
 #include "shadowreceiver.glsl"
 #include "phong.glsl"
+#include "normal.glsl"
 
 in vec4 fragPos;
 in vec3 fragNor;
@@ -17,6 +18,7 @@ layout(binding = 0) uniform sampler2D albedoMap;
 
 #ifdef NORMAL_MAP
 layout(binding = 1) uniform sampler2D normalMap;
+uniform float normalMapScale;
 #endif
 
 uniform vec3 lightCol;
@@ -41,8 +43,10 @@ void main() {
 	alphaDiscard(fAlbedo.a);
 #endif
 
-	// TODO - normal mapping
 	vec3 N = normalize(fragNor);
+#ifdef NORMAL_MAP
+	N = getNormal(N, texture(normalMap, fragTex).rgb, normalMapScale, fragPos.xyz, fragTex);
+#endif
 	vec3 V = normalize(camPos - fragPos.xyz);
 
 float attFactor = 1;

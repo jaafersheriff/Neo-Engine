@@ -15,7 +15,7 @@
 namespace GPUDriven {
 
 	// The index type of the packed geometry. Change it here and everything below follows
-	using PackedIndex = uint16_t;
+	using PackedIndex = uint32_t;
 	static_assert(std::is_same_v<PackedIndex, uint16_t> || std::is_same_v<PackedIndex, uint32_t>);
 	constexpr neo::types::ByteFormats kPackedIndexFormat = std::is_same_v<PackedIndex, uint16_t>
 		? neo::types::ByteFormats::UnsignedShort

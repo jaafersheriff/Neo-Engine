@@ -90,22 +90,27 @@ namespace GPUDriven {
 		NEO_ASSERT(vertCount <= kMaxVerticesPerMesh, "Mesh has too many vertices for PackedIndex");
 
 		auto copyFloatBuffer = [&](types::mesh::VertexType vertexType, std::vector<float>& target, uint32_t expectedComponents) {
-			auto buffer = mesh.mVertexBuffers.find(vertexType);
-			if (buffer != mesh.mVertexBuffers.end()) {
-				NEO_ASSERT(buffer->second.mFormat == types::ByteFormats::Float, "Mesh has unsupported vertex buffer format");
-				NEO_ASSERT(buffer->second.mComponents == expectedComponents, "Mesh has incorrect number of components for vertex buffer");
-			}
-			const uint32_t byteSize = buffer != mesh.mVertexBuffers.end()
-				? buffer->second.mByteSize
-				: static_cast<uint32_t>(vertCount * expectedComponents * sizeof(float));
-
+			// Attributes the mesh doesn't have stay zero, so every array keeps the same vertex count
 			const size_t oldTargetSize = target.size();
-			target.resize(target.size() + byteSize / sizeof(float));
-			if (buffer != mesh.mVertexBuffers.end()) {
+			target.resize(oldTargetSize + vertCount * expectedComponents);
+
+			const auto it = mesh.mVertexBuffers.find(vertexType);
+			if (it == mesh.mVertexBuffers.end()) {
+				return;
+			}
+			const MeshLoadDetails::VertexBuffer& buffer = it->second;
+			NEO_ASSERT(buffer.mFormat == types::ByteFormats::Float, "Mesh has unsupported vertex buffer format");
+			NEO_ASSERT(buffer.mComponents == expectedComponents, "Mesh has incorrect number of components for vertex buffer");
+			NEO_ASSERT(buffer.mCount == vertCount * expectedComponents, "Mesh has a different number of vertices per vertex buffer");
+
+			// Attributes can be interleaved, so step over whatever sits between two vertices. A stride of 0 means tightly packed
+			const size_t vertexSize = expectedComponents * sizeof(float);
+			const size_t stride = buffer.mStride ? buffer.mStride : vertexSize;
+			for (size_t i = 0; i < vertCount; i++) {
 				std::memcpy(
-					target.data() + oldTargetSize,
-					buffer->second.mData,
-					byteSize
+					target.data() + oldTargetSize + i * expectedComponents,
+					buffer.mData + buffer.mOffset + i * stride,
+					vertexSize
 				);
 			}
 		};
@@ -114,22 +119,24 @@ namespace GPUDriven {
 		copyFloatBuffer(types::mesh::VertexType::Normal, mGeometry.mNormals, 3);
 		copyFloatBuffer(types::mesh::VertexType::Texture0, mGeometry.mUVs, 2);
 
-		if (mesh.mElementBuffer->mFormat == types::ByteFormats::UnsignedInt) {
-			// Need to downcast each element :(
-			for (uint32_t i = 0; i < mesh.mElementBuffer->mCount; i++) {
-				mGeometry.mIndices.push_back(static_cast<PackedIndex>(reinterpret_cast<const uint32_t*>(mesh.mElementBuffer->mData)[i]));
-			}
-		}
-		else if (mesh.mElementBuffer->mFormat == kPackedIndexFormat) {
+		// Meshes come with either index size, and the packed geometry only has one
+		auto copyIndices = [&](const auto* source) {
 			const size_t oldSize = mGeometry.mIndices.size();
-			mGeometry.mIndices.resize(mGeometry.mIndices.size() + mesh.mElementBuffer->mByteSize / sizeof(PackedIndex));
-			std::memcpy(
-				mGeometry.mIndices.data() + oldSize,
-				mesh.mElementBuffer->mData,
-				mesh.mElementBuffer->mByteSize);
-		}
-		else {
+			mGeometry.mIndices.resize(oldSize + mesh.mElementBuffer->mCount);
+			for (size_t i = 0; i < mesh.mElementBuffer->mCount; i++) {
+				mGeometry.mIndices[oldSize + i] = static_cast<PackedIndex>(source[i]);
+			}
+		};
+		switch (mesh.mElementBuffer->mFormat) {
+		case types::ByteFormats::UnsignedShort:
+			copyIndices(reinterpret_cast<const uint16_t*>(mesh.mElementBuffer->mData));
+			break;
+		case types::ByteFormats::UnsignedInt:
+			copyIndices(reinterpret_cast<const uint32_t*>(mesh.mElementBuffer->mData));
+			break;
+		default:
 			NEO_FAIL("Mesh has unsupported index format");
+			break;
 		}
 
 		return range;

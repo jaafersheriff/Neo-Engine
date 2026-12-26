@@ -119,6 +119,7 @@ namespace neo {
 
 				if (resourceManagers.mTextureManager.isValid(material.mNormalMap)) {
 					resolvedShader.bindTexture("normalMap", resourceManagers.mTextureManager.resolve(material.mNormalMap));
+					resolvedShader.bindUniform("normalMapScale", material.mNormalScale);
 				}
 
 				// UBO candidates

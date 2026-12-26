@@ -5,11 +5,14 @@
 
 #include "alphaDiscard.glsl"
 #include "phong.glsl"
+#include "normal.glsl"
 
 // Matches MaterialData.hpp
 struct MaterialData {
 	vec4 albedo;
-	uint albedoTexture; // Index into textures, or NO_TEXTURE. std430 pads the struct to 32 bytes
+	uint albedoTexture; // Index into textures, or NO_TEXTURE
+	uint normalTexture; // Same
+	float normalScale; // std430 pads the struct to 32 bytes
 };
 
 const uint NO_TEXTURE = 0xFFFFFFFFu; // Matches kNoTexture in TextureTable.hpp
@@ -46,6 +49,12 @@ void main() {
 	alphaDiscard(albedo.a);
 #endif
 
-	color.rgb = lambertianDiffuse(normalize(lightDir), normalize(fragNor), albedo.rgb, lightCol, 1.0);
+	vec3 N = normalize(fragNor);
+	if (material.normalTexture != NO_TEXTURE) {
+		vec3 texNormal = texture(sampler2D(textures[material.normalTexture]), fragTex).rgb;
+		N = getNormal(N, texNormal, material.normalScale, fragPos.xyz, fragTex);
+	}
+
+	color.rgb = lambertianDiffuse(normalize(lightDir), N, albedo.rgb, lightCol, 1.0);
 	color.a = 1.0;
 }

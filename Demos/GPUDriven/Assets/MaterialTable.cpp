@@ -10,7 +10,9 @@ namespace GPUDriven {
 		for (size_t i = 0; i < mMaterials.size(); i++) {
 			// TODO - introduce some MaterialData comparator
 			if (mMaterials[i].mAlbedo == material.mAlbedo
-				&& mMaterials[i].mAlbedoTexture == material.mAlbedoTexture) {
+				&& mMaterials[i].mAlbedoTexture == material.mAlbedoTexture
+				&& mMaterials[i].mNormalTexture == material.mNormalTexture
+				&& mMaterials[i].mNormalScale == material.mNormalScale) {
 				return static_cast<uint32_t>(i);
 			}
 		}

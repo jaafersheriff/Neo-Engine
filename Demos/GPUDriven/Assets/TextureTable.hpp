@@ -12,7 +12,7 @@ namespace GPUDriven {
 
 	// What the passes need to sample from a TextureTable
 	struct GPUTextures {
-		neo::ShaderBufferHandle mTextures; // 64-bit bindless handle per texture, indexed by MaterialData::mAlbedoTexture
+		neo::ShaderBufferHandle mTextures; // 64-bit bindless handle per texture, indexed by MaterialData::mAlbedoTexture and mNormalTexture
 		uint32_t mNumTextures = 0;
 	};
 

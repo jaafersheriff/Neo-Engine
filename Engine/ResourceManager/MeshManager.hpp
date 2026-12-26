@@ -14,13 +14,15 @@ namespace neo {
 			uint32_t mStride; 
 			types::ByteFormats mFormat; 
 			bool mNormalized; 
+			// In components, not vertices: a vec3 counts as 3. Mesh::draw divides this by mComponents to get the vertex count,
+			// but only for meshes without an element buffer
 			uint32_t mCount; 
 			uint32_t mOffset; 
 			uint32_t mByteSize; 
 			const uint8_t* mData = nullptr;
 		};
 		struct ElementBuffer {
-			uint32_t mCount;
+			uint32_t mCount; // In indices
 			types::ByteFormats mFormat;
 			uint32_t mByteSize;
 			const uint8_t* mData = nullptr;
