@@ -34,6 +34,7 @@ namespace GPUDriven {
 					if (!glIsTextureHandleResidentARB(bindlessHandles[i])) {
 						glMakeTextureHandleResidentARB(bindlessHandles[i]);
 					}
+					// TODO - this is all relying on a texture that was already uploaded via TextureManager - is that upload necessary? If a gltexturehandle is resident, does it still need to be uploaded with all of TextureManager's bookkeeping? 
 				}
 				buffer.update(static_cast<uint32_t>(bindlessHandles.size() * sizeof(uint64_t)), reinterpret_cast<const uint8_t*>(bindlessHandles.data()));
 			});

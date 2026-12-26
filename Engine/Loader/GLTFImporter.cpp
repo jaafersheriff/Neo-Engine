@@ -624,16 +624,16 @@ namespace neo {
 
 				// Translate tinygltf::Model to Loader::GltfScene
 				if (model.lights.size()) {
-					NEO_FAIL("%s contains lights - ignoring", path.c_str());
+					NEO_LOG_W("%s contains lights - ignoring", path.c_str());
 				}
 				if (model.cameras.size()) {
-					NEO_FAIL("%s contains cameras - ignoring", path.c_str());
+					NEO_LOG_W("%s contains cameras - ignoring", path.c_str());
 				}
 				if (model.defaultScene < 0 || model.scenes.size() > 1) {
 					NEO_FAIL("%s has multiple scenes. Just using the default", path.c_str());
 				}
 				if (!model.extensions.empty()) {
-					NEO_FAIL("%s has extensions??", path.c_str());
+					NEO_LOG_W("%s has extensions??", path.c_str());
 				}
 				if (!model.extensionsRequired.empty()) {
 					NEO_FAIL("%s has required extensions", path.c_str());

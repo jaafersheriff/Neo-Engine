@@ -75,8 +75,10 @@ namespace GPUDriven {
 		MeshRange _append(const neo::MeshLoadDetails& mesh);
 
 		mutable std::mutex mMutex; // Guards everything but mHandles
+		// TODO - this shouldn't be held.. it's only needed for the next full upload. Or, if we have a reactive system, it's not needed at all?
 		PackedGeometry mGeometry;
 		std::vector<MeshRange> mRanges;
+		// TODO - this probably shouldn't rely on MeshHandle - this is assuming the mesh was uploaded independently to the mesh manager
 		std::unordered_map<neo::MeshHandle, uint32_t> mIndices; // Index into mRanges
 
 		GPUMeshes mHandles;

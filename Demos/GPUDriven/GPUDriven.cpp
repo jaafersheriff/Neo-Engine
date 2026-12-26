@@ -48,8 +48,8 @@ namespace GPUDriven {
 
 	namespace {
 		// The meshes and entities show up over the next few frames, once the loading job gets to them
-		void _loadSponza(ECS& ecs, ResourceManagers& resourceManagers, MeshTable& meshes) {
-			Loader::loadGltfScene(ecs, resourceManagers, "Sponza/Sponza.gltf", glm::scale(glm::mat4(1.f), glm::vec3(1.6f)),
+		void _loadBistro(ECS& ecs, ResourceManagers& resourceManagers, MeshTable& meshes) {
+			Loader::loadGltfScene(ecs, resourceManagers, "Bistro/bistro_metalrough.gltf", glm::mat4(1.f),
 				[&meshes](ECS& ecs, const GLTFImporter::MeshNode& node) {
 					// DEFERRED - 6g: transparent objects, and double-sided ones. Both modes cull every back face
 					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::Transparent) {
@@ -118,9 +118,12 @@ namespace GPUDriven {
 
 		/* Camera */
 		{
+			// Where Bistro's own camera sits, looking down the street
+			SpatialComponent spatial(glm::vec3(-26.4f, 3.2f, 11.2f), glm::vec3(1.f));
+			spatial.setLookDir(glm::vec3(0.96f, -0.03f, 0.29f));
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Camera")
-				.attachComponent<SpatialComponent>(glm::vec3(0.f, 2.f, 0.f), glm::vec3(1.f))
+				.attachComponent<SpatialComponent>(spatial)
 				.attachComponent<CameraComponent>(1.f, 200.f, CameraComponent::Perspective{ 45.f, 1.f })
 				.attachComponent<CameraControllerComponent>(0.4f, 7.f)
 				.attachComponent<MainCameraComponent>()
@@ -141,7 +144,7 @@ namespace GPUDriven {
 		}
 
 		/* Objects */
-		_loadSponza(ecs, resourceManagers, mScene->mMeshes);
+		_loadBistro(ecs, resourceManagers, mScene->mMeshes);
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
