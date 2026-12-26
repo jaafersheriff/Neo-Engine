@@ -12,7 +12,7 @@ struct MaterialData {
 	uint albedoTexture; // Index into textures, or NO_TEXTURE. std430 pads the struct to 32 bytes
 };
 
-const uint NO_TEXTURE = 0xFFFFFFFFu; // Matches kNoTexture in MaterialData.hpp
+const uint NO_TEXTURE = 0xFFFFFFFFu; // Matches kNoTexture in TextureTable.hpp
 
 layout(std430, binding = 1) readonly buffer Materials {
 	MaterialData materials[];

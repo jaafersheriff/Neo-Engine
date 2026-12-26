@@ -1,5 +1,6 @@
-#include "GPUTextures.hpp"
+#include "TextureTable.hpp"
 
+#include "Util/HashedString.hpp"
 #include "Util/Log/Log.hpp"
 
 // TEMPORARY - raw GL, because the engine has no bindless support. These calls belong in neo::Texture eventually
@@ -39,34 +40,37 @@ namespace GPUDriven {
 		}
 	}
 
-	uint32_t findOrAddTexture(std::vector<TextureHandle>& textures, const TextureHandle& texture) {
-		for (const TextureHandle& existing : textures) {
-			if (existing == texture) {
-				return static_cast<uint32_t>(&existing - textures.data());
-			}
+	uint32_t TextureTable::findOrAdd(const ResourceManagers& resourceManagers, const TextureHandle& texture) {
+		if (!resourceManagers.mTextureManager.isValid(texture)) {
+			return kNoTexture;
 		}
-		textures.push_back(texture);
-		return static_cast<uint32_t>(textures.size() - 1);
+
+		const auto it = std::find(mTextures.begin(), mTextures.end(), texture);
+		if (it != mTextures.end()) {
+			return static_cast<uint32_t>(it - mTextures.begin());
+		}
+		mTextures.push_back(texture);
+		return static_cast<uint32_t>(mTextures.size() - 1);
 	}
 
-	GPUTextures createGPUTextures(const ResourceManagers& resourceManagers, std::vector<TextureHandle> textures) {
-		GPUTextures handles;
-		handles.mNumTextures = static_cast<uint32_t>(textures.size());
+	const GPUTextures& TextureTable::upload(const ResourceManagers& resourceManagers) {
+		mHandles.mNumTextures = static_cast<uint32_t>(mTextures.size());
 
 		// Zeroes until the render thread fills them in
-		const std::vector<uint64_t> emptyHandles(std::max<size_t>(textures.size(), 1)); // Buffers can't be empty
-		handles.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), ShaderBufferLoadDetails{
+		const std::vector<uint64_t> emptyHandles(std::max<size_t>(mTextures.size(), 1)); // Buffers can't be empty
+		mHandles.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(emptyHandles.size() * sizeof(uint64_t)),
 			reinterpret_cast<const uint8_t*>(emptyHandles.data())
 		});
-		if (!textures.empty()) {
-			_uploadTextureHandles(resourceManagers, handles.mTextures, std::move(textures));
+		if (!mTextures.empty()) {
+			_uploadTextureHandles(resourceManagers, mHandles.mTextures, mTextures);
 		}
-		return handles;
+		return mHandles;
 	}
 
-	void discardGPUTextures(const ResourceManagers& resourceManagers, const GPUTextures& textures) {
-		// The textures belong to the materials, so only the table goes. Their handles stay resident until they're deleted
-		resourceManagers.mShaderBufferManager.discard(textures.mTextures);
+	void TextureTable::discard(const ResourceManagers& resourceManagers) {
+		resourceManagers.mShaderBufferManager.discard(mHandles.mTextures);
+		mHandles = {};
+		mTextures.clear();
 	}
 }

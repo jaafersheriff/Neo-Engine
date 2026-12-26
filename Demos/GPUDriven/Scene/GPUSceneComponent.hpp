@@ -1,23 +1,10 @@
 #pragma once
 
-#include "GPUDrawCommands.hpp"
-#include "GPUMaterials.hpp"
-#include "GPUObjects.hpp"
-#include "GPUTextures.hpp"
-#include "MeshTable.hpp"
+#include "GPUScene.hpp"
 
 #include "ECS/Component/Component.hpp"
 
 namespace GPUDriven {
-
-	// Everything the passes need to draw the scene. Handles and counts only, cheap to copy
-	struct GPUSceneHandles {
-		GPUMeshes mMeshes;
-		GPUTextures mTextures;
-		GPUMaterials mMaterials;
-		GPUObjects mObjects;
-		GPUDrawCommands mDrawCommands;
-	};
 
 	// Carries the handles to the render thread. Not where they are owned
 	// The main thread can change the scene while the last frame is still rendering, and the ECS is cloned for every

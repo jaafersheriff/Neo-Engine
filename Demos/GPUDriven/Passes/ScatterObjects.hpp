@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPUObjects.hpp"
+#include "GPUDriven/Scene/ObjectTable.hpp"
 
 #include "Renderer/RenderingSystems/RenderPass.hpp"
 

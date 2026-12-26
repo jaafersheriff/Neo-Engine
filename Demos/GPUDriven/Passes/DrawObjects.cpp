@@ -1,5 +1,5 @@
 #include "DrawObjects.hpp"
-#include "DrawCommand.hpp"
+#include "GPUDriven/Scene/DrawCommand.hpp"
 
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"

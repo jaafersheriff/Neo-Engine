@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPUSceneComponent.hpp"
+#include "GPUDriven/Scene/GPUScene.hpp"
 
 #include "ECS/ECS.hpp"
 #include "Renderer/RenderingSystems/RenderPass.hpp"

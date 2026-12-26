@@ -1,8 +1,8 @@
 #pragma once
 
-#include "GPUDrawCommands.hpp"
-#include "GPUObjects.hpp"
-#include "MeshTable.hpp"
+#include "GPUDriven/Scene/DrawCommands.hpp"
+#include "GPUDriven/Scene/ObjectTable.hpp"
+#include "GPUDriven/Assets/MeshTable.hpp"
 
 #include "Renderer/RenderingSystems/RenderPass.hpp"
 

@@ -1,11 +1,12 @@
 #include "GPUDriven.hpp"
-#include "BuildCommands.hpp"
-#include "CollectObjectUpdatesSystem.hpp"
-#include "DrawObjects.hpp"
 #include "GPUDrivenParamsComponent.hpp"
-#include "GPUSceneComponent.hpp"
-#include "ObjectSlotComponent.hpp"
-#include "ScatterObjects.hpp"
+#include "Passes/BuildCommands.hpp"
+#include "Passes/DrawObjects.hpp"
+#include "Passes/ScatterObjects.hpp"
+#include "Scene/CollectObjectUpdatesSystem.hpp"
+#include "Scene/ExtractObjects.hpp"
+#include "Scene/GPUSceneComponent.hpp"
+#include "Scene/ObjectSlotComponent.hpp"
 #include "Engine/Engine.hpp"
 
 #include "ECS/ECS.hpp"
@@ -36,9 +37,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <memory>
-#include <optional>
 #include <utility>
-#include <vector>
 
 using namespace neo;
 
@@ -74,57 +73,23 @@ namespace GPUDriven {
 				});
 		}
 
-		// Snapshots every object entity into GPU buffers, and gives each one an ObjectSlotComponent
-		// Walks the entities, then hands the results to each part of the scene. One entity carries the handles
 		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
-		// Anything that moves afterwards is handled by CollectObjectUpdatesSystem and scatterObjects
-		//
-		// TEMPORARY - a one-off walk over everything. Long term, a listener on the components that hold GPU data queues up
-		// what changed, and a drain writes only that to the tables. Keep logic out of here: what should last goes in a table
-		// DEFERRED - 6d: takes every object, whatever its pass type. Sort them by pass here
-		void _loadScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
-			std::vector<ObjectData> objects;
-			std::vector<MaterialData> materials; // Distinct ones only
-			std::vector<TextureHandle> textures; // Distinct ones only
-			for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
-				const std::optional<uint32_t> meshIndex = scene.mMeshes.find(meshComponent.mMeshHandle);
-				if (!meshIndex) {
-					continue;
-				}
-
-				// TODO - WORKAROUND: the material should already know its texture's index, see GPUTextures.hpp
-				// A texture that hasn't loaded by now is left out until the checkbox is toggled
-				const uint32_t albedoTexture = resourceManagers.mTextureManager.isValid(material.mAlbedoMap) ? findOrAddTexture(textures, material.mAlbedoMap) : kNoTexture;
-				// TODO - live material edits: the link from entity to material is only made here, see MaterialData.hpp
-				const uint32_t materialIndex = findOrAddMaterial(materials, MaterialData{ material.mAlbedoColor, albedoTexture });
-
-				uint32_t slot = static_cast<uint32_t>(objects.size());
-				ecs.addComponent<ObjectSlotComponent>(entity, slot);
-				objects.push_back(ObjectData{ spatial.getModelMatrix(), *meshIndex, materialIndex });
-			}
-			if (objects.empty()) {
+		void _createScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
+			extractObjects(ecs, resourceManagers, scene);
+			if (scene.mObjects.size() == 0) {
 				NEO_LOG_W("No objects to draw");
 				return;
 			}
 
 			GPUSceneComponent component;
-			component.mHandles.mMeshes = scene.mMeshes.upload(resourceManagers);
-			component.mHandles.mTextures = createGPUTextures(resourceManagers, std::move(textures));
-			component.mHandles.mMaterials = createGPUMaterials(resourceManagers, materials);
-			component.mHandles.mObjects = createGPUObjects(resourceManagers, objects);
-			component.mHandles.mDrawCommands = createGPUDrawCommands(resourceManagers, static_cast<uint32_t>(objects.size())); // Worst case, every object is visible
+			component.mHandles = scene.upload(resourceManagers);
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUSceneComponent>(component)));
 		}
 
 		void _discardScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
-			scene.mMeshes.discard(resourceManagers);
+			scene.discard(resourceManagers);
 			if (auto sceneView = ecs.getComponent<GPUSceneComponent>()) {
-				const auto& [entity, component] = *sceneView;
-				discardGPUTextures(resourceManagers, component.mHandles.mTextures);
-				discardGPUMaterials(resourceManagers, component.mHandles.mMaterials);
-				discardGPUObjects(resourceManagers, component.mHandles.mObjects);
-				discardGPUDrawCommands(resourceManagers, component.mHandles.mDrawCommands);
-				ecs.removeEntity(entity);
+				ecs.removeEntity(std::get<0>(*sceneView));
 			}
 			// Slots mean nothing without the buffer they point into
 			for (auto&& [entity, slot] : ecs.getView<ObjectSlotComponent>().each()) {
@@ -215,7 +180,7 @@ namespace GPUDriven {
 			if (ImGui::Checkbox("GPU driven", &params.mGPUDriven)) {
 				// The entities stay either way. Only the GPU copy of them comes and goes
 				if (params.mGPUDriven) {
-					_loadScene(ecs, resourceManagers, *mScene);
+					_createScene(ecs, resourceManagers, *mScene);
 				}
 				else {
 					_discardScene(ecs, resourceManagers, *mScene);

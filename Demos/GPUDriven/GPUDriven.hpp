@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPUScene.hpp"
+#include "Scene/GPUScene.hpp"
 
 #include "DemoInfra/IDemo.hpp"
 
