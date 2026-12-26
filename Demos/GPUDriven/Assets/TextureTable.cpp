@@ -30,7 +30,9 @@ namespace GPUDriven {
 					const GLuint textureID = resourceManagers.mTextureManager.resolve(texture).mTextureID; // Yikes - extracting the raw GL handle.. how will this port to VK?
 
 					// TODO - this all should move to neo::Texture..? Or a neo::BindlessTexture. And it gives back the bindless handle?
+					// The texture's 64-bit handle, which a shader can sample through without the texture being bound to a unit
 					bindlessHandles[i] = glGetTextureHandleARB(textureID);
+					// A handle must be resident before any shader uses it. Making it resident twice is an error, so check first
 					if (!glIsTextureHandleResidentARB(bindlessHandles[i])) {
 						glMakeTextureHandleResidentARB(bindlessHandles[i]);
 					}

@@ -10,7 +10,6 @@ namespace neo {
 
 	class ShaderBuffer {
 	public:
-		// Without data, the buffer starts as zeroes
 		ShaderBuffer(uint32_t byteSize, const uint8_t* data, const std::optional<std::string>& debugName);
 		void update(uint32_t byteSize, const uint8_t* data, uint32_t offset = 0);
 

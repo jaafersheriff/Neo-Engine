@@ -34,9 +34,7 @@ namespace GPUDriven {
 			return drawCommands; // ShaderBufferLoader can't make an empty buffer
 		}
 
-		// The size is in the name, so a scene with more objects never gets back a smaller buffer from before
-		// asyncLoad hands back the buffer that's already there, so these are only made once. They start as zeroes, which the
-		// counts need, because buildCommands.compute adds to them
+		// The size is in the name, so a bigger scene never gets back a smaller buffer. Both start as zeroes, which mDrawCounts needs
 		const std::string prefix = std::string(viewName) + " " + std::to_string(maxCommands);
 		drawCommands.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Commands").c_str()), ShaderBufferLoadDetails{ maxCommands * static_cast<uint32_t>(sizeof(DrawCommand)) });
 		drawCommands.mDrawCounts = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Counts").c_str()), ShaderBufferLoadDetails{ PassTypes::kCount * static_cast<uint32_t>(sizeof(uint32_t)) });
@@ -77,11 +75,10 @@ namespace GPUDriven {
 			auto commandBarrier = shader.bindShaderBuffer("Commands", commandBuffer, types::shader::Access::Write);
 			auto drawCountsBarrier = shader.bindShaderBuffer("DrawCounts", drawCountsBuffer, types::shader::Access::ReadWrite);
 
-			shader.dispatch({ (objects.mNumObjects + kGroupSize - 1) / kGroupSize, 1, 1 }); // Rounded up
+			shader.dispatch({ (objects.mNumObjects + kGroupSize - 1) / kGroupSize, 1, 1 });
 
 			// buildCommands.compute only ever adds to mDrawCounts, so zero mDrawCounts for the next frame
-			// Queued from the render thread, so it can't hit the hazard in ResourceManagerInterface::transact: this job
-			// has already drained its transactions, and the next one drains this before it builds commands
+			// Queued from the render thread, so the next job drains it before it builds commands
 			// glMemoryBarrier makes the clear wait for buildCommands.compute to finish writing mDrawCounts
 			// TEMPORARY - raw GL, because neo::ShaderBarrier has no buffer update type
 			glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);

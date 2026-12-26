@@ -25,7 +25,7 @@ namespace GPUDriven {
 		MaterialTable mMaterialTable;
 		ObjectTable mObjects;
 
-		// Sends every table to the GPU. Needs at least one object
+		// Needs at least one object
 		[[nodiscard]] GPUSceneHandles upload(const neo::ResourceManagers& resourceManagers);
 
 		// Leaves only the CPU copy of the meshes, ready for the next extractObjects

@@ -16,20 +16,15 @@ namespace GPUDriven {
 	};
 
 	// Every distinct material the GPU driven path can draw with, and each one's index. Main thread only
-	// Knows nothing about entities or MaterialComponent
-	//
 	// DEFERRED - engine port: there is no material manager to move this to yet
 	class MaterialTable {
 	public:
-		// Index of the material. Adds it if no equal one is in here yet
 		// TODO - linear search. Fine for a few dozen materials
 		[[nodiscard]] uint32_t findOrAdd(const MaterialData& material);
 
-		// Sends everything added so far to the GPU. Can't be empty
-		// DEFERRED - live edits: upload again when entries were added
+		// Can't be empty
 		const GPUMaterialsHandles& upload(const neo::ResourceManagers& resourceManagers);
 
-		// Drops the table on both sides
 		void discard(const neo::ResourceManagers& resourceManagers);
 
 	private:

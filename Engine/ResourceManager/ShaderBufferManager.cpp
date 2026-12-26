@@ -31,7 +31,7 @@ namespace neo {
 	void ShaderBufferManager::_initImpl() {
 		// Small fallback buffer
 		ShaderBufferLoadDetails fallbackDetails;
-		fallbackDetails.mByteSize = 16; // Zeroes
+		fallbackDetails.mByteSize = 16;
 		std::optional<CachedResource<ShaderBuffer>> fallback = ShaderBufferLoader{}.load(fallbackDetails, "Fallback ShaderBuffer");
 		NEO_ASSERT(fallback.has_value(), "Failed to load the fallback shader buffer");
 		mFallback = std::make_shared<CachedResource<ShaderBuffer>>(std::move(*fallback));

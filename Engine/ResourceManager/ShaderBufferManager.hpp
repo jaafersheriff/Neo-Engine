@@ -9,8 +9,8 @@ namespace neo {
 	class ResourceManagers;
 
 	struct ShaderBufferLoadDetails {
-		uint32_t mByteSize = 0; // Can't be 0, because GL can't bind an empty buffer to a shader
-		const uint8_t* mData = nullptr; // Optional. Without it the buffer starts as zeroes
+		uint32_t mByteSize = 0; // Can't be 0, GL can't bind an empty buffer
+		const uint8_t* mData = nullptr; // Optional, zeroes without it
 	};
 	using ShaderBufferHandle = ResourceHandle<ShaderBuffer>;
 

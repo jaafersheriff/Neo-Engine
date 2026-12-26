@@ -29,7 +29,7 @@ namespace GPUDriven {
 		uint32_t mFirstIndex = 0; // In indices, not bytes
 		int32_t mBaseVertex = 0;  // In vertices, not floats or bytes
 		uint32_t mPadding = 0;    // std430 aligns vec4 to 16 bytes
-		glm::vec4 mBounds{ 0.f }; // Bounding sphere in the mesh's local space. xyz: center, w: radius
+		glm::vec4 mBounds{ 0.f }; // Local space sphere. xyz: center, w: radius
 	};
 	static_assert(sizeof(MeshRange) == 32, "Must match MeshRange in buildCommands.compute");
 
@@ -40,23 +40,17 @@ namespace GPUDriven {
 	};
 
 	// Every mesh the GPU driven path can draw. Owns the packed geometry, on the CPU and the GPU, and each mesh's index
-	// Knows nothing about entities or materials
-	//
 	// add and find can be called from any thread, because scenes load on several. upload and discard are main thread only
-	//
 	// DEFERRED - engine port: MeshManager could own this, and hand out the index on load
 	class MeshTable {
 	public:
-		// Packs the mesh, unless it's already in here. Copies the vertices, so the caller can free them afterwards
-		// bounds is a local space sphere. xyz: center, w: radius
+		// Copies the vertices, so the caller can free them afterwards. bounds is the same as MeshRange::mBounds
 		void add(const neo::MeshHandle& mesh, const neo::MeshLoadDetails& details, const glm::vec4& bounds);
 
-		// Index of the mesh's MeshRange, which is ObjectData::mMeshIndex
+		// Gives ObjectData::mMeshIndex
 		[[nodiscard]] std::optional<uint32_t> find(const neo::MeshHandle& mesh) const;
 
-		// Sends everything added so far to the GPU
-		// DEFERRED - streaming: meshes added after this aren't drawn until the next discard and upload. asyncLoad returns
-		// an existing resource as is, so growing in place needs either a new name or an append on neo::Mesh
+		// DEFERRED - streaming: meshes added after this aren't drawn until the next discard and upload
 		const GPUMeshHandles& upload(const neo::ResourceManagers& resourceManagers);
 
 		// Drops the GPU copy only. The vertices can't be fetched again, so the CPU copy stays for the next upload

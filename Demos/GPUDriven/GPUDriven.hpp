@@ -22,7 +22,7 @@ namespace GPUDriven {
 		virtual void destroy() override;
 
 	private:
-		// Main thread only, so render must not use this. Lives from init to destroy
+		// Main thread only
 		// Loading jobs can hold a reference to it, because the engine waits for them before it calls destroy
 		std::unique_ptr<GPUScene> mScene;
 	};

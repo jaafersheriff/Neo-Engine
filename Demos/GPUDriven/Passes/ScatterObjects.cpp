@@ -41,7 +41,7 @@ namespace GPUDriven {
 			shader.bindUniform("numUpdates", objects.mNumUpdates);
 			auto updateBarrier = shader.bindShaderBuffer("Updates", updateBuffer, types::shader::Access::Read);
 			auto objectBarrier = shader.bindShaderBuffer("Objects", objectBuffer, types::shader::Access::Write);
-			shader.dispatch({ (objects.mNumUpdates + kGroupSize - 1) / kGroupSize, 1, 1 }); // Rounded up
+			shader.dispatch({ (objects.mNumUpdates + kGroupSize - 1) / kGroupSize, 1, 1 });
 		}, "Scatter Objects");
 	}
 }

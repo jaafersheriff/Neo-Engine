@@ -41,8 +41,7 @@ namespace neo {
 			const glm::mat3& getNormalMatrix() const;
 			const glm::mat4& getView() const;
 
-			// TEMPORARY - true if the transform was written since the last call, and resets it
-			// Supports a single caller: GPUDriven::CollectObjectUpdatesSystem, which explains the long-term plan
+			// TEMPORARY - true if the transform was written since the last call. Only GPUDriven::CollectObjectUpdatesSystem may call it
 			bool consumeChanged() { return std::exchange(mChanged, false); }
 
 		private:

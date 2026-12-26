@@ -138,17 +138,9 @@ namespace neo {
 			return static_cast<const DerivedManager*>(this)->_asyncLoadImpl(id, details, debugName);
 		}
 
-		// Queue an operation on the resource. It runs on the render thread, in the tick that starts a render job
-		//
-		// TODO - HAZARD: a transaction isn't tied to the frame that queued it, and can run one frame early
-		// The main thread starts frame N right after dispatching render job N-1, and that job's tick drains whatever is
-		// queued at that moment. Nothing makes the main thread wait for the drain, so if the render thread is slow to
-		// reach it, transactions from frame N join job N-1:
-		//		job N-1:	transact N-1 -> transact N -> render N-1 (sees N's data)
-		//		job N:		render N
-		// Data that is overwritten every frame can lose frame N-1's contents before anything reads them
-		// Every manager shares this. Fixing it means tagging transactions with their frame, or handing the queue over
-		// together with the render ECS once the previous job is done
+		// Runs on the render thread, in the tick that starts a render job
+		// TODO - HAZARD: transactions aren't tied to their frame. Frame N's can join render job N-1 if that job is slow to
+		// drain, so data overwritten every frame can lose N-1's contents. Fix by tagging transactions with their frame
 		void transact(ResourceHandle<ResourceType> handle, std::function<void(ResourceType&)> transaction) const {
 			std::lock_guard<std::mutex> lock(mTransactionQueueMutex);
 			mTransactionQueue.emplace_back(std::make_pair(handle, transaction));

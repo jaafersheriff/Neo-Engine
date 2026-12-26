@@ -41,9 +41,7 @@ layout(local_size_x = 64) in; // Must match kGroupSize in BuildCommands.cpp
 
 // Is any part of a world space sphere inside the frustum?
 bool isVisible(vec3 center, float radius) {
-	// Clip space keeps points with -w <= x <= w, and the same for y and z. Each side of that is one plane, and
-	// writing it out with the rows of cullPV gives the plane's equation in world space
-	// Same planes as FrustumComponent::calculateFrustum, with the normals pointing inwards
+	// Each plane is rows[3] plus or minus another row, from -w <= x, y, z <= w. Normals point inwards, same as FrustumComponent::calculateFrustum
 	mat4 rows = transpose(cullPV); // GLSL indexes matrices by column
 	vec4 planes[6] = vec4[6](
 		rows[3] + rows[0], // left

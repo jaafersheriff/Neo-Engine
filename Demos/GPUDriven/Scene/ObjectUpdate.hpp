@@ -8,10 +8,10 @@ namespace GPUDriven {
 
 	// A moved object's new matrix, and where it goes
 	struct ObjectUpdate {
-		glm::mat4 M; // 64b
+		glm::mat4 M;
 		// TODO - material updates
-		uint32_t mSlot; // 4b, index into the object buffer
-		uint32_t mPadding[3] = {}; // 12b, std430 rounds the struct up to the alignment of its mat4
+		uint32_t mSlot; // Index into GPUObjectsHandles::mObjectsHandle
+		uint32_t mPadding[3] = {}; // std430 rounds the struct up to its mat4's alignment
 	};
 	static_assert(sizeof(ObjectUpdate) == 80, "Must match ObjectUpdate in scatter.compute");
 }

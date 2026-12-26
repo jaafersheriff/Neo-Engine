@@ -9,8 +9,7 @@
 
 namespace GPUDriven {
 
-	// Issues every command that buildCommands wrote to one range, with whatever shader is bound. Render thread only
-	// countIndex picks the count in counts that belongs to the range
+	// Draws one range's commands with the bound shader. countIndex picks the range's count in counts
 	// TODO - move to Mesh as Mesh::drawIndirect, next to Mesh::draw. mesh becomes this, and the raw GL and command barrier go with it
 	void multiDraw(const neo::Mesh& mesh, const neo::ShaderBuffer& commands, const neo::ShaderBuffer& counts, const CommandRange& range, uint32_t countIndex);
 }

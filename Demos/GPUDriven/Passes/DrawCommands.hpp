@@ -26,7 +26,6 @@ namespace GPUDriven {
 	};
 
 	// One view's draw commands, for one frame. Written by buildCommands and read by drawObjects, both on the GPU
-	// buildCommands hands these out, so a view only exists while something builds commands for it
 	struct GPUDrawCommandHandles {
 		neo::ShaderBufferHandle mCommands; // DrawCommand per visible object, packed at the start of its pass's range
 		neo::ShaderBufferHandle mDrawCounts; // One uint per pass, how many commands buildCommands wrote to its range

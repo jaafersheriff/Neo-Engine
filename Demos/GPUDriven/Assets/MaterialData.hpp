@@ -9,16 +9,13 @@
 namespace GPUDriven {
 
 	// One per distinct material. Objects that look the same share one, through ObjectData::mMaterialIndex
-	//
-	// DEFERRED - live edits: this is a snapshot of a MaterialComponent, and editing the component does nothing until the
-	// next discard. Neo has no shared materials, so an edit to one entity can't change the entry it shares. The object has to
-	// move to another entry, which also changes its mMaterialIndex
+	// DEFERRED - live edits: a snapshot of MaterialComponent, so edits do nothing until the next discard
 	struct MaterialData {
-		glm::vec4 mAlbedo; // 16b
-		uint32_t mAlbedoTextureIndex = kNoTexture; // 4b, index into the texture buffer
-		uint32_t mNormalTextureIndex = kNoTexture; // 4b, index into the texture buffer
-		float mNormalScale = 1.f; // 4b
-		uint32_t mPadding = 0; // 4b, std430 rounds the struct up to the alignment of its vec4
+		glm::vec4 mAlbedo;
+		uint32_t mAlbedoTextureIndex = kNoTexture; // Index into GPUTextureHandles::mTextures, or kNoTexture
+		uint32_t mNormalTextureIndex = kNoTexture; // Index into GPUTextureHandles::mTextures, or kNoTexture
+		float mNormalScale = 1.f;
+		uint32_t mPadding = 0; // std430 rounds the struct up to its vec4's alignment
 	};
 	static_assert(sizeof(MaterialData) == 32, "Must match MaterialData in object.frag");
 }

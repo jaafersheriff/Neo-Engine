@@ -7,11 +7,11 @@
 namespace GPUDriven {
 
 	struct ObjectData {
-		glm::mat4 M; // 64b
-		uint32_t mMeshIndex; // 4b, index into the mesh range buffer
-		uint32_t mMaterialIndex; // 4b, index into the material buffer
-		uint32_t mPassIndex; // 4b, index into PassTypes
-		uint32_t mPadding = 0; // 4b, std430 rounds the struct up to the alignment of its mat4
+		glm::mat4 M;
+		uint32_t mMeshIndex; // Index into GPUMeshHandles::mMeshRangesHandle
+		uint32_t mMaterialIndex; // Index into GPUMaterialsHandles::mMaterialsHandle
+		uint32_t mPassIndex; // Index into PassTypes
+		uint32_t mPadding = 0; // std430 rounds the struct up to its mat4's alignment
 	};
 	static_assert(sizeof(ObjectData) == 80, "Must match ObjectData in objectData.glsl");
 }

@@ -20,8 +20,7 @@
 
 namespace GPUDriven {
 
-	// Draws every visible object that has PassComponentT, with one multi-draw
-	// The only pass that needs all of the scene's handles. drawCommands comes from buildCommands, for the camera's view
+	// One multi-draw of every visible object with PassComponentT. drawCommands must be the camera view's
 	template<typename PassComponentT>
 	void drawObjects(neo::RenderPasses& renderPasses, const neo::FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const neo::ECS::Entity cameraEntity, const GPUSceneHandles& scene, const GPUDrawCommandHandles& drawCommands) {
 		using namespace neo;
@@ -73,7 +72,6 @@ namespace GPUDriven {
 			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(materials.mMaterialsHandle), types::shader::Access::Read);
 			auto textureBarrier = shader.bindShaderBuffer("Textures", resourceManagers.mShaderBufferManager.resolve(textures.mTextures), types::shader::Access::Read);
 
-			// The pass's range of the command buffer, and the pass's count
 			multiDraw(
 				resourceManagers.mMeshManager.resolve(meshes.mMeshHandle),
 				resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands),
