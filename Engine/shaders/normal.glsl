@@ -27,6 +27,7 @@ vec3 getNormal(vec3 modelNormal, vec3 texNormal, float normalMapScale, vec3 worl
 	TBN = mat3( T * invmax, B * invmax, modelNormal );
 
 	vec3 tangentNormal = normalize(texNormal * 2.0 - 1.0) * vec3(normalMapScale, normalMapScale, 1.0);
+	tangentNormal.y = -tangentNormal.y; // glTF normal maps are green-up, but B points down the image, along +V
 	return normalize(TBN * tangentNormal);
 }
 

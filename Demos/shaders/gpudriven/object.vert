@@ -19,7 +19,16 @@ flat out uint fragMaterialIndex;
 void main() {
 	ObjectData object = objects[gl_BaseInstance];
 	fragPos = object.M * vec4(vertPos, 1.0);
-	fragNor = mat3(object.M) * vertNor;
+
+	// Normals need the inverse scale to stay perpendicular to a stretched surface. Each column of M is a rotated axis times
+	// its scale, so dividing by the squared length leaves the axis over its scale. Only works without shear, which
+	// SpatialComponent can't store. Same as SpatialComponent::getNormalMatrix, up to a length that object.frag normalizes away
+	mat3 N = mat3(object.M);
+	N[0] /= dot(N[0], N[0]);
+	N[1] /= dot(N[1], N[1]);
+	N[2] /= dot(N[2], N[2]);
+	fragNor = N * vertNor;
+
 	fragTex = vertTex;
 	fragMaterialIndex = object.materialIndex;
 	gl_Position = P * V * fragPos;
