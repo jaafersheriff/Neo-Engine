@@ -1,5 +1,5 @@
 #include "CollectObjectUpdatesSystem.hpp"
-#include "GPUObjects.hpp"
+#include "GPUSceneComponent.hpp"
 #include "ObjectSlotComponent.hpp"
 #include "ObjectUpdate.hpp"
 
@@ -20,11 +20,11 @@ namespace GPUDriven {
 		TRACY_ZONEN("CollectObjectUpdatesSystem");
 
 		// While GPU driven is off, flags just stay raised. Nothing is missed when it comes back on
-		auto objectsView = ecs.getComponent<GPUObjectsComponent>();
-		if (!objectsView) {
+		auto sceneView = ecs.getComponent<GPUSceneComponent>();
+		if (!sceneView) {
 			return;
 		}
-		auto& objects = std::get<1>(*objectsView);
+		GPUObjects& objects = std::get<1>(*sceneView).mHandles.mObjects;
 
 		objects.mNumUpdates = 0;
 

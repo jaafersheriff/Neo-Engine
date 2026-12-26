@@ -1,6 +1,6 @@
 #include "gpudriven/objectData.glsl"
 
-// Matches PackedGeometry.hpp
+// Matches MeshTable.hpp
 struct MeshRange {
 	uint indexCount;
 	uint firstIndex;

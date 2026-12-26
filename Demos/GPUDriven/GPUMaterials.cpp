@@ -1,5 +1,4 @@
 #include "GPUMaterials.hpp"
-#include "LoadBuffer.hpp"
 
 using namespace neo;
 
@@ -19,14 +18,17 @@ namespace GPUDriven {
 		return static_cast<uint32_t>(materials.size() - 1);
 	}
 
-	GPUMaterialsComponent createGPUMaterials(const ResourceManagers& resourceManagers, const std::vector<MaterialData>& materials) {
-		GPUMaterialsComponent component;
-		component.mNumMaterials = static_cast<uint32_t>(materials.size());
-		component.mMaterials = loadBuffer(resourceManagers, "Materials", materials);
-		return component;
+	GPUMaterials createGPUMaterials(const ResourceManagers& resourceManagers, const std::vector<MaterialData>& materials) {
+		GPUMaterials handles;
+		handles.mNumMaterials = static_cast<uint32_t>(materials.size());
+		handles.mMaterials = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), ShaderBufferLoadDetails{
+			static_cast<uint32_t>(materials.size() * sizeof(MaterialData)),
+			reinterpret_cast<const uint8_t*>(materials.data())
+		});
+		return handles;
 	}
 
-	void discardGPUMaterials(const ResourceManagers& resourceManagers, const GPUMaterialsComponent& materials) {
+	void discardGPUMaterials(const ResourceManagers& resourceManagers, const GPUMaterials& materials) {
 		resourceManagers.mShaderBufferManager.discard(materials.mMaterials);
 	}
 }

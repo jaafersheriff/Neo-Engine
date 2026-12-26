@@ -1,7 +1,5 @@
 #pragma once
 
-#include "ECS/Component/Component.hpp"
-
 #include "ResourceManager/ResourceManagers.hpp"
 
 #include <cstdint>
@@ -25,16 +23,16 @@ namespace GPUDriven {
 	//
 	// Materials, objects and shaders only see the index, so none of them have to change. In Vulkan the table would be a
 	// descriptor array, still using the same index
-	START_COMPONENT(GPUTexturesComponent);
+	struct GPUTextures {
 		neo::ShaderBufferHandle mTextures; // 64-bit bindless handle per distinct texture, indexed by MaterialData::mAlbedoTexture
 		uint32_t mNumTextures = 0;
-	END_COMPONENT();
+	};
 
 	// Index of this texture in the list. Adds it if it isn't in there yet
 	// TODO - alias Texure Index? Or is that too many texture resource aliases flying around..
 	[[nodiscard]] uint32_t findOrAddTexture(std::vector<neo::TextureHandle>& textures, const neo::TextureHandle& texture);
 
 	// The table keeps the order of the list. Every texture in it must be loaded already
-	[[nodiscard]] GPUTexturesComponent createGPUTextures(const neo::ResourceManagers& resourceManagers, std::vector<neo::TextureHandle> textures);
-	void discardGPUTextures(const neo::ResourceManagers& resourceManagers, const GPUTexturesComponent& textures);
+	[[nodiscard]] GPUTextures createGPUTextures(const neo::ResourceManagers& resourceManagers, std::vector<neo::TextureHandle> textures);
+	void discardGPUTextures(const neo::ResourceManagers& resourceManagers, const GPUTextures& textures);
 }

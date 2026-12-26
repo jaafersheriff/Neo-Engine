@@ -1,5 +1,4 @@
 #include "GPUTextures.hpp"
-#include "LoadBuffer.hpp"
 
 #include "Util/Log/Log.hpp"
 
@@ -50,20 +49,23 @@ namespace GPUDriven {
 		return static_cast<uint32_t>(textures.size() - 1);
 	}
 
-	GPUTexturesComponent createGPUTextures(const ResourceManagers& resourceManagers, std::vector<TextureHandle> textures) {
-		GPUTexturesComponent component;
-		component.mNumTextures = static_cast<uint32_t>(textures.size());
+	GPUTextures createGPUTextures(const ResourceManagers& resourceManagers, std::vector<TextureHandle> textures) {
+		GPUTextures handles;
+		handles.mNumTextures = static_cast<uint32_t>(textures.size());
 
 		// Zeroes until the render thread fills them in
 		const std::vector<uint64_t> emptyHandles(std::max<size_t>(textures.size(), 1)); // Buffers can't be empty
-		component.mTextures = loadBuffer(resourceManagers, "Textures", emptyHandles);
+		handles.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), ShaderBufferLoadDetails{
+			static_cast<uint32_t>(emptyHandles.size() * sizeof(uint64_t)),
+			reinterpret_cast<const uint8_t*>(emptyHandles.data())
+		});
 		if (!textures.empty()) {
-			_uploadTextureHandles(resourceManagers, component.mTextures, std::move(textures));
+			_uploadTextureHandles(resourceManagers, handles.mTextures, std::move(textures));
 		}
-		return component;
+		return handles;
 	}
 
-	void discardGPUTextures(const ResourceManagers& resourceManagers, const GPUTexturesComponent& textures) {
+	void discardGPUTextures(const ResourceManagers& resourceManagers, const GPUTextures& textures) {
 		// The textures belong to the materials, so only the table goes. Their handles stay resident until they're deleted
 		resourceManagers.mShaderBufferManager.discard(textures.mTextures);
 	}

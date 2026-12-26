@@ -440,6 +440,7 @@ namespace {
 			const std::string debugName = meshName.empty() ? key : meshName + " (" + key + ")";
 			NEO_LOG_I("Loaded mesh %s", debugName.c_str());
 			outNode.mMeshHandle = resourceManagers.mMeshManager.asyncLoad(MeshHandle(HashedString(key.c_str())), builder, debugName);
+			outNode.mMeshDetails = builder;
 
 			if (gltfMesh.material > -1) {
 				auto& material = model.materials[gltfMesh.material];

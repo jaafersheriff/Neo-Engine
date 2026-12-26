@@ -1,5 +1,4 @@
 #include "ScatterObjects.hpp"
-#include "GPUObjects.hpp"
 
 #include "ECS/ECS.hpp"
 
@@ -17,15 +16,9 @@ namespace GPUDriven {
 		constexpr uint32_t kGroupSize = 64; // Must match local_size_x in scatter.compute
 	}
 
-	void scatterObjects(RenderPasses& renderPasses) {
-		renderPasses.computePass([](const ResourceManagers& resourceManagers, const ECS& ecs) {
+	void scatterObjects(RenderPasses& renderPasses, const GPUObjects& objects) {
+		renderPasses.computePass([objects](const ResourceManagers& resourceManagers, const ECS&) {
 			TRACY_GPUN("Scatter Objects");
-			const auto objectsView = ecs.cGetComponent<GPUObjectsComponent>();
-			if (!objectsView) {
-				return;
-			}
-			const auto& objects = std::get<1>(*objectsView);
-
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Scatter Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Compute, "gpudriven/scatter.compute")
 			);

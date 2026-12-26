@@ -32,6 +32,7 @@ namespace neo {
 			};
 
 			MeshHandle mMeshHandle;
+			MeshLoadDetails mMeshDetails; // Raw vertices and indices. Only valid during the MeshNodeOp call
 			glm::vec3 mMin = glm::vec3(0.f);
 			glm::vec3 mMax = glm::vec3(0.f);
 

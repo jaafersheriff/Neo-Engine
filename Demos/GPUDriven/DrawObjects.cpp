@@ -1,10 +1,5 @@
 #include "DrawObjects.hpp"
 #include "DrawCommand.hpp"
-#include "GPUDrawCommands.hpp"
-#include "GPUMaterials.hpp"
-#include "GPUMeshes.hpp"
-#include "GPUObjects.hpp"
-#include "GPUTextures.hpp"
 
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
@@ -25,14 +20,10 @@ using namespace neo;
 namespace GPUDriven {
 
 	// One call draws every visible object. The GPU reads each draw's arguments from the command buffer
-	void drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity) {
-		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity](const ResourceManagers& resourceManagers, const ECS& ecs) {
+	void drawObjects(RenderPasses& renderPasses, const FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const ECS::Entity cameraEntity, const GPUSceneHandles& scene) {
+		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity, scene](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
-			const auto sceneView = ecs.getSingleView<GPUMeshesComponent, GPUTexturesComponent, GPUMaterialsComponent, GPUObjectsComponent, GPUDrawCommandsComponent>();
-			if (!sceneView) {
-				return;
-			}
-			const auto& [sceneEntity, meshes, textures, materials, objects, drawCommands] = *sceneView;
+			const auto& [meshes, textures, materials, objects, drawCommands] = scene;
 
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Object Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Vertex, "gpudriven/object.vert")

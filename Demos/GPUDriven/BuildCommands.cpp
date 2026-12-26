@@ -1,7 +1,4 @@
 #include "BuildCommands.hpp"
-#include "GPUDrawCommands.hpp"
-#include "GPUMeshes.hpp"
-#include "GPUObjects.hpp"
 
 #include "ECS/ECS.hpp"
 
@@ -21,15 +18,9 @@ namespace GPUDriven {
 		constexpr uint32_t kGroupSize = 64; // Must match local_size_x in buildCommands.compute
 	}
 
-	void buildCommands(RenderPasses& renderPasses, const glm::mat4& cullPV) {
-		renderPasses.computePass([cullPV](const ResourceManagers& resourceManagers, const ECS& ecs) {
+	void buildCommands(RenderPasses& renderPasses, const GPUMeshes& meshes, const GPUObjects& objects, const GPUDrawCommands& drawCommands, const glm::mat4& cullPV) {
+		renderPasses.computePass([meshes, objects, drawCommands, cullPV](const ResourceManagers& resourceManagers, const ECS&) {
 			TRACY_GPUN("Build Commands");
-			const auto sceneView = ecs.getSingleView<GPUMeshesComponent, GPUObjectsComponent, GPUDrawCommandsComponent>();
-			if (!sceneView) {
-				return;
-			}
-			const auto& [sceneEntity, meshes, objects, drawCommands] = *sceneView;
-
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Build Commands Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Compute, "gpudriven/buildCommands.compute")
 			);
