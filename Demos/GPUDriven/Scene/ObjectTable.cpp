@@ -15,16 +15,15 @@ namespace GPUDriven {
 
 	const GPUObjectsHandles& ObjectTable::upload(const ResourceManagers& resourceManagers) {
 		mHandles.mNumObjects = size();
+		mHandles.mCountPerPass = mCountPerPass;
 		mHandles.mObjectsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectData)),
 			reinterpret_cast<const uint8_t*>(mObjects.data())
 		});
 
 		// Room for the worst case, where every object moves
-		const std::vector<ObjectUpdate> emptyUpdates(mObjects.size());
 		mHandles.mUpdatesHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), ShaderBufferLoadDetails{
-			static_cast<uint32_t>(emptyUpdates.size() * sizeof(ObjectUpdate)),
-			reinterpret_cast<const uint8_t*>(emptyUpdates.data())
+			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectUpdate))
 		});
 		return mHandles;
 	}

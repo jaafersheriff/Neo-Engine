@@ -20,6 +20,10 @@ namespace neo {
 			glObjectLabel(GL_BUFFER, mBufferID, -1, debugName.value().c_str());
 		}
 		glBufferData(GL_SHADER_STORAGE_BUFFER, mByteSize, data, GL_DYNAMIC_DRAW);
+		if (data == nullptr) {
+			// glBufferData leaves the storage undefined without data. A null clear value fills with zeroes, and R8 works for any size
+			glClearBufferData(GL_SHADER_STORAGE_BUFFER, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, nullptr);
+		}
 
 		glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 	}

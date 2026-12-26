@@ -6,9 +6,13 @@
 #include "GLBackend/ShaderBarrier.hpp"
 #include "GLBackend/SourceShader.hpp"
 
+#include "Util/HashedString.hpp"
+
 #include "HAL/GpuScope.hpp"
 
 #include <GL/glew.h>
+
+#include <string>
 
 using namespace neo;
 
@@ -18,7 +22,25 @@ namespace GPUDriven {
 		constexpr uint32_t kGroupSize = 64; // Must match local_size_x in buildCommands.compute
 	}
 
-	void buildCommands(RenderPasses& renderPasses, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const GPUDrawCommandHandles& drawCommands, const glm::mat4& cullPV) {
+	GPUDrawCommandHandles buildCommands(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const glm::mat4& cullPV, const char* viewName) {
+		// The ranges sit back to back, with room for the worst case, where every object is visible
+		GPUDrawCommandHandles drawCommands;
+		uint32_t maxCommands = 0;
+		for (uint32_t i = 0; i < PassTypes::kCount; i++) {
+			drawCommands.mRanges[i] = CommandRange{ maxCommands, objects.mCountPerPass[i] };
+			maxCommands += objects.mCountPerPass[i];
+		}
+		if (maxCommands == 0) {
+			return drawCommands; // ShaderBufferLoader can't make an empty buffer
+		}
+
+		// The size is in the name, so a scene with more objects never gets back a smaller buffer from before
+		// asyncLoad hands back the buffer that's already there, so these are only made once. They start as zeroes, which the
+		// counts need, because buildCommands.compute adds to them
+		const std::string prefix = std::string(viewName) + " " + std::to_string(maxCommands);
+		drawCommands.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Commands").c_str()), ShaderBufferLoadDetails{ maxCommands * static_cast<uint32_t>(sizeof(DrawCommand)) });
+		drawCommands.mDrawCounts = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Counts").c_str()), ShaderBufferLoadDetails{ PassTypes::kCount * static_cast<uint32_t>(sizeof(uint32_t)) });
+
 		renderPasses.computePass([meshes, objects, drawCommands, cullPV](const ResourceManagers& resourceManagers, const ECS&) {
 			TRACY_GPUN("Build Commands");
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Build Commands Shader", ShaderBuilder{}
@@ -68,5 +90,7 @@ namespace GPUDriven {
 			});
 			
 		}, "Build Commands");
+
+		return drawCommands;
 	}
 }

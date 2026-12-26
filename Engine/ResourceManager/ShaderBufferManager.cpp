@@ -13,8 +13,9 @@ namespace neo {
 			if (debugName.has_value()) {
 				NEO_LOG_V("Uploading shader buffer %s", debugName.value().c_str());
 			}
-			NEO_ASSERT(details.mByteSize != 0 && details.mData != nullptr, "Empty shader buffer");
 			if (details.mByteSize == 0) {
+				// glBindBufferBase rejects a buffer with no storage
+				NEO_LOG_E("Can't make an empty shader buffer %s", debugName.value_or("").c_str());
 				return std::nullopt;
 			}
 
@@ -30,10 +31,7 @@ namespace neo {
 	void ShaderBufferManager::_initImpl() {
 		// Small fallback buffer
 		ShaderBufferLoadDetails fallbackDetails;
-		fallbackDetails.mByteSize = 16;
-		std::vector<uint8_t> data(16);
-		std::fill(data.begin(), data.end(), 0u);
-		fallbackDetails.mData = data.data();
+		fallbackDetails.mByteSize = 16; // Zeroes
 		std::optional<CachedResource<ShaderBuffer>> fallback = ShaderBufferLoader{}.load(fallbackDetails, "Fallback ShaderBuffer");
 		NEO_ASSERT(fallback.has_value(), "Failed to load the fallback shader buffer");
 		mFallback = std::make_shared<CachedResource<ShaderBuffer>>(std::move(*fallback));

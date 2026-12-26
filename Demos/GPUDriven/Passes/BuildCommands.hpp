@@ -1,6 +1,7 @@
 #pragma once
 
-#include "GPUDriven/Scene/DrawCommands.hpp"
+#include "DrawCommands.hpp"
+
 #include "GPUDriven/Scene/ObjectTable.hpp"
 #include "GPUDriven/Assets/MeshTable.hpp"
 
@@ -10,9 +11,10 @@
 
 namespace GPUDriven {
 
-	// Fills the command buffer on the GPU, with one command per object that cullPV can see. Each goes in the range of
-	// the object's pass
+	// Culls the objects for one view, and fills that view's command buffer on the GPU. Each object that cullPV can see gets
+	// one command, in the range of the object's pass
+	// The handles are only good for this frame. viewName keeps the buffers of each view apart, and the buffers of a view
+	// that stops building commands are evicted after a few frames
 	// Must come after scatterObjects and before drawObjects
-	// TODO - this could return the command buffer..?
-	void buildCommands(neo::RenderPasses& renderPasses, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const GPUDrawCommandHandles& drawCommands, const glm::mat4& cullPV);
+	[[nodiscard]] GPUDrawCommandHandles buildCommands(neo::RenderPasses& renderPasses, const neo::ResourceManagers& resourceManagers, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const glm::mat4& cullPV, const char* viewName);
 }

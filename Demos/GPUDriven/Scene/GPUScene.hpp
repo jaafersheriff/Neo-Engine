@@ -1,6 +1,5 @@
 #pragma once
 
-#include "DrawCommands.hpp"
 #include "ObjectTable.hpp"
 
 #include "GPUDriven/Assets/MaterialTable.hpp"
@@ -16,7 +15,6 @@ namespace GPUDriven {
 		GPUTextureHandles mTextures;
 		GPUMaterialsHandles mMaterials;
 		GPUObjectsHandles mObjects;
-		GPUDrawCommandHandles mDrawCommands;
 	};
 
 	// The data behind the GPU driven path. Lives on the main thread, outside the ECS
@@ -26,7 +24,6 @@ namespace GPUDriven {
 		TextureTable mTextureTable;
 		MaterialTable mMaterialTable;
 		ObjectTable mObjects;
-		DrawCommands mDrawCommands;
 
 		// Sends every table to the GPU. Needs at least one object
 		[[nodiscard]] GPUSceneHandles upload(const neo::ResourceManagers& resourceManagers);

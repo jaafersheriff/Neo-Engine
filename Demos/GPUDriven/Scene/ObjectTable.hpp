@@ -14,6 +14,7 @@ namespace GPUDriven {
 	struct GPUObjectsHandles {
 		neo::ShaderBufferHandle mObjectsHandle; // ObjectData per object, indexed by ObjectSlotComponent::mSlot
 		uint32_t mNumObjects = 0; // Size of mObjects - how many distinct objects in the scene
+		PassTypes::PerPass<uint32_t> mCountPerPass = {}; // How many of the objects are in each pass
 
 		neo::ShaderBufferHandle mUpdatesHandle; // ObjectUpdate per object that moved this frame. Room for every object
 		uint32_t mNumUpdates = 0; // Changes every frame, so CollectObjectUpdatesSystem sets it on the GPUSceneComponent

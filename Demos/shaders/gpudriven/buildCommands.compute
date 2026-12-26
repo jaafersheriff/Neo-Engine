@@ -8,7 +8,7 @@ struct MeshRange {
 	vec4 bounds; // Local space sphere. xyz: center, w: radius
 };
 
-// Matches DrawCommand.hpp. OpenGL reads this layout, so the order is fixed
+// Matches DrawCommand in DrawCommands.hpp. OpenGL reads this layout, so the order is fixed
 struct DrawCommand {
 	uint indexCount;
 	uint instanceCount;

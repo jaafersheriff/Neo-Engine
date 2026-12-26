@@ -175,10 +175,10 @@ namespace GPUDriven {
 
 			// TODO - move PV extraction to buildCommands once freeze debugging is gone
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
-			buildCommands(renderPasses, scene.mMeshes, scene.mObjects, scene.mDrawCommands, params.mFreezeCulling ? params.mFrozenCullPV : PV);
+			const GPUDrawCommandHandles drawCommands = buildCommands(renderPasses, resourceManagers, scene.mMeshes, scene.mObjects, params.mFreezeCulling ? params.mFrozenCullPV : PV, "Camera");
 			// DEFERRED - 6g: drawObjects<TransparentComponent>, which needs blending and back to front commands
-			drawObjects<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene);
-			drawObjects<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene);
+			drawObjects<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
 			drawPhong<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);

@@ -10,7 +10,6 @@ namespace GPUDriven {
 		handles.mTextures = mTextureTable.upload(resourceManagers);
 		handles.mMaterials = mMaterialTable.upload(resourceManagers);
 		handles.mObjects = mObjects.upload(resourceManagers);
-		handles.mDrawCommands = mDrawCommands.allocate(resourceManagers, mObjects.countPerPass());
 		return handles;
 	}
 
@@ -19,6 +18,5 @@ namespace GPUDriven {
 		mTextureTable.discard(resourceManagers);
 		mMaterialTable.discard(resourceManagers);
 		mObjects.discard(resourceManagers);
-		mDrawCommands.discard(resourceManagers);
 	}
 }
