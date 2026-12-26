@@ -15,7 +15,7 @@ namespace GPUDriven {
 	};
 
 	// What to draw this frame. Written by buildCommands and read by drawObjects, both on the GPU
-	struct GPUDrawCommands {
+	struct GPUDrawCommandHandles {
 		neo::ShaderBufferHandle mCommands; // DrawCommand per visible object, packed at the start of its pass's range
 		neo::ShaderBufferHandle mDrawCounts; // One uint per pass, how many commands buildCommands wrote to its range
 		PassTypes::PerPass<CommandRange> mRanges;
@@ -27,10 +27,10 @@ namespace GPUDriven {
 	class DrawCommands {
 	public:
 		// Makes room for the worst case, where every object is visible. Needs at least one object
-		const GPUDrawCommands& allocate(const neo::ResourceManagers& resourceManagers, const PassTypes::PerPass<uint32_t>& objectsPerPass);
+		const GPUDrawCommandHandles& allocate(const neo::ResourceManagers& resourceManagers, const PassTypes::PerPass<uint32_t>& objectsPerPass);
 		void discard(const neo::ResourceManagers& resourceManagers);
 
 	private:
-		GPUDrawCommands mHandles;
+		GPUDrawCommandHandles mHandles;
 	};
 }

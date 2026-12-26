@@ -24,7 +24,7 @@ namespace GPUDriven {
 		if (!sceneView) {
 			return;
 		}
-		GPUObjects& objects = std::get<1>(*sceneView).mHandles.mObjects;
+		GPUObjectsHandles& objects = std::get<1>(*sceneView).mHandles.mObjects;
 
 		objects.mNumUpdates = 0;
 
@@ -58,7 +58,7 @@ namespace GPUDriven {
 
 		objects.mNumUpdates = static_cast<uint32_t>(updates->size());
 		mPendingUpdates = updates;
-		resourceManagers.mShaderBufferManager.transact(objects.mUpdates, [updates](ShaderBuffer& buffer) {
+		resourceManagers.mShaderBufferManager.transact(objects.mUpdatesHandle, [updates](ShaderBuffer& buffer) {
 			buffer.update(static_cast<uint32_t>(updates->size() * sizeof(ObjectUpdate)), reinterpret_cast<const uint8_t*>(updates->data()));
 		});
 	}

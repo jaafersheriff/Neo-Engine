@@ -18,22 +18,22 @@ namespace GPUDriven {
 		constexpr uint32_t kGroupSize = 64; // Must match local_size_x in buildCommands.compute
 	}
 
-	void buildCommands(RenderPasses& renderPasses, const GPUMeshes& meshes, const GPUObjects& objects, const GPUDrawCommands& drawCommands, const glm::mat4& cullPV) {
+	void buildCommands(RenderPasses& renderPasses, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const GPUDrawCommandHandles& drawCommands, const glm::mat4& cullPV) {
 		renderPasses.computePass([meshes, objects, drawCommands, cullPV](const ResourceManagers& resourceManagers, const ECS&) {
 			TRACY_GPUN("Build Commands");
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Build Commands Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Compute, "gpudriven/buildCommands.compute")
 			);
 
-			if (!resourceManagers.mShaderBufferManager.isValid(objects.mObjects)
-				|| !resourceManagers.mShaderBufferManager.isValid(meshes.mMeshRanges)
+			if (!resourceManagers.mShaderBufferManager.isValid(objects.mObjectsHandle)
+				|| !resourceManagers.mShaderBufferManager.isValid(meshes.mMeshRangesHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mCommands)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCounts)) {
 				return;
 			}
 			// Resolve these even if the shader isn't ready, because buffers that go unused for a few frames are evicted
-			const ShaderBuffer& objectBuffer = resourceManagers.mShaderBufferManager.resolve(objects.mObjects);
-			const ShaderBuffer& meshRangeBuffer = resourceManagers.mShaderBufferManager.resolve(meshes.mMeshRanges);
+			const ShaderBuffer& objectBuffer = resourceManagers.mShaderBufferManager.resolve(objects.mObjectsHandle);
+			const ShaderBuffer& meshRangeBuffer = resourceManagers.mShaderBufferManager.resolve(meshes.mMeshRangesHandle);
 			const ShaderBuffer& commandBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands);
 			const ShaderBuffer& drawCountsBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCounts);
 

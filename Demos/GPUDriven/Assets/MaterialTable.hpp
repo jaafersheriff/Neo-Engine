@@ -10,8 +10,8 @@
 namespace GPUDriven {
 
 	// What the passes need to shade with a MaterialTable
-	struct GPUMaterials {
-		neo::ShaderBufferHandle mMaterials; // MaterialData per material, indexed by ObjectData::mMaterialIndex
+	struct GPUMaterialsHandles {
+		neo::ShaderBufferHandle mMaterialsHandle; // MaterialData per material, indexed by ObjectData::mMaterialIndex
 		uint32_t mNumMaterials = 0;
 	};
 
@@ -27,13 +27,13 @@ namespace GPUDriven {
 
 		// Sends everything added so far to the GPU. Can't be empty
 		// DEFERRED - live edits: upload again when entries were added
-		const GPUMaterials& upload(const neo::ResourceManagers& resourceManagers);
+		const GPUMaterialsHandles& upload(const neo::ResourceManagers& resourceManagers);
 
 		// Drops the table on both sides
 		void discard(const neo::ResourceManagers& resourceManagers);
 
 	private:
 		std::vector<MaterialData> mMaterials;
-		GPUMaterials mHandles;
+		GPUMaterialsHandles mHandles;
 	};
 }

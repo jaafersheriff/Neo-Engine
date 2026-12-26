@@ -6,18 +6,18 @@ namespace GPUDriven {
 
 	GPUSceneHandles GPUScene::upload(const ResourceManagers& resourceManagers) {
 		GPUSceneHandles handles;
-		handles.mMeshes = mMeshes.upload(resourceManagers);
-		handles.mTextures = mTextures.upload(resourceManagers);
-		handles.mMaterials = mMaterials.upload(resourceManagers);
+		handles.mMeshes = mMeshTable.upload(resourceManagers);
+		handles.mTextures = mTextureTable.upload(resourceManagers);
+		handles.mMaterials = mMaterialTable.upload(resourceManagers);
 		handles.mObjects = mObjects.upload(resourceManagers);
 		handles.mDrawCommands = mDrawCommands.allocate(resourceManagers, mObjects.countPerPass());
 		return handles;
 	}
 
 	void GPUScene::discard(const ResourceManagers& resourceManagers) {
-		mMeshes.discard(resourceManagers);
-		mTextures.discard(resourceManagers);
-		mMaterials.discard(resourceManagers);
+		mMeshTable.discard(resourceManagers);
+		mTextureTable.discard(resourceManagers);
+		mMaterialTable.discard(resourceManagers);
 		mObjects.discard(resourceManagers);
 		mDrawCommands.discard(resourceManagers);
 	}

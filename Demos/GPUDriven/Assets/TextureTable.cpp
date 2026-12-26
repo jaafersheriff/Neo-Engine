@@ -46,25 +46,25 @@ namespace GPUDriven {
 			return kNoTexture;
 		}
 
-		const auto it = std::find(mTextures.begin(), mTextures.end(), texture);
-		if (it != mTextures.end()) {
-			return static_cast<uint32_t>(it - mTextures.begin());
+		const auto it = std::find(mTextureHandles.begin(), mTextureHandles.end(), texture);
+		if (it != mTextureHandles.end()) {
+			return static_cast<uint32_t>(it - mTextureHandles.begin());
 		}
-		mTextures.push_back(texture);
-		return static_cast<uint32_t>(mTextures.size() - 1);
+		mTextureHandles.push_back(texture);
+		return static_cast<uint32_t>(mTextureHandles.size() - 1);
 	}
 
-	const GPUTextures& TextureTable::upload(const ResourceManagers& resourceManagers) {
-		mHandles.mNumTextures = static_cast<uint32_t>(mTextures.size());
+	const GPUTextureHandles& TextureTable::upload(const ResourceManagers& resourceManagers) {
+		mHandles.mNumTextures = static_cast<uint32_t>(mTextureHandles.size());
 
 		// Zeroes until the render thread fills them in
-		const std::vector<uint64_t> emptyHandles(std::max<size_t>(mTextures.size(), 1)); // Buffers can't be empty
+		const std::vector<uint64_t> emptyHandles(std::max<size_t>(mTextureHandles.size(), 1)); // Buffers can't be empty
 		mHandles.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(emptyHandles.size() * sizeof(uint64_t)),
 			reinterpret_cast<const uint8_t*>(emptyHandles.data())
 		});
-		if (!mTextures.empty()) {
-			_uploadTextureHandles(resourceManagers, mHandles.mTextures, mTextures);
+		if (!mTextureHandles.empty()) {
+			_uploadTextureHandles(resourceManagers, mHandles.mTextures, mTextureHandles);
 		}
 		return mHandles;
 	}
@@ -72,6 +72,6 @@ namespace GPUDriven {
 	void TextureTable::discard(const ResourceManagers& resourceManagers) {
 		resourceManagers.mShaderBufferManager.discard(mHandles.mTextures);
 		mHandles = {};
-		mTextures.clear();
+		mTextureHandles.clear();
 	}
 }

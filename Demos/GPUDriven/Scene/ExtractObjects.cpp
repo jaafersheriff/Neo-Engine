@@ -18,16 +18,25 @@ namespace GPUDriven {
 	// Probably works with whatever replaces CollectObjectUpdatesSystem
 	void extractObjects(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
 		for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
-			const std::optional<uint32_t> meshIndex = scene.mMeshes.find(meshComponent.mMeshHandle);
+			const std::optional<uint32_t> meshIndex = scene.mMeshTable.find(meshComponent.mMeshHandle);
 			const std::optional<uint32_t> passIndex = PassTypes::findIndex(ecs, entity);
 			if (!meshIndex || !passIndex) {
 				continue;
 			}
 
-			const uint32_t albedoTexture = scene.mTextures.findOrAdd(resourceManagers, material.mAlbedoMap);
-			const uint32_t normalTexture = scene.mTextures.findOrAdd(resourceManagers, material.mNormalMap);
-			const uint32_t materialIndex = scene.mMaterials.findOrAdd(MaterialData{ material.mAlbedoColor, albedoTexture, normalTexture, material.mNormalScale });
+			const uint32_t albedoTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mAlbedoMap);
+			const uint32_t normalTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mNormalMap);
+			const uint32_t materialIndex = scene.mMaterialTable.findOrAdd(
+				// TODO - material data construction should move to material table
+				MaterialData{ 
+					material.mAlbedoColor, 
+					albedoTextureIndex, 
+					normalTextureIndex, 
+					material.mNormalScale 
+				}
+			);
 			const uint32_t slot = scene.mObjects.add(
+				// TODO - object construction should move to object table
 				ObjectData{ 
 					spatial.getModelMatrix(), 
 					*meshIndex, 

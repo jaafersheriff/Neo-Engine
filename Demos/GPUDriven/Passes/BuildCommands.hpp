@@ -14,5 +14,5 @@ namespace GPUDriven {
 	// the object's pass
 	// Must come after scatterObjects and before drawObjects
 	// TODO - this could return the command buffer..?
-	void buildCommands(neo::RenderPasses& renderPasses, const GPUMeshes& meshes, const GPUObjects& objects, const GPUDrawCommands& drawCommands, const glm::mat4& cullPV);
+	void buildCommands(neo::RenderPasses& renderPasses, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const GPUDrawCommandHandles& drawCommands, const glm::mat4& cullPV);
 }

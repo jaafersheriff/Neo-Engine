@@ -27,7 +27,7 @@ namespace GPUDriven {
 		return it != mIndices.end() ? std::make_optional(it->second) : std::nullopt;
 	}
 
-	const GPUMeshes& MeshTable::upload(const ResourceManagers& resourceManagers) {
+	const GPUMeshHandles& MeshTable::upload(const ResourceManagers& resourceManagers) {
 		std::lock_guard<std::mutex> lock(mMutex);
 
 		if (mGeometry.mIndices.empty()) {
@@ -60,8 +60,8 @@ namespace GPUDriven {
 			reinterpret_cast<const uint8_t*>(mGeometry.mIndices.data())
 		};
 
-		mHandles.mMesh = resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details);
-		mHandles.mMeshRanges = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), ShaderBufferLoadDetails{
+		mHandles.mMeshHandle = resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details);
+		mHandles.mMeshRangesHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mRanges.size() * sizeof(MeshRange)),
 			reinterpret_cast<const uint8_t*>(mRanges.data())
 		});
@@ -70,8 +70,8 @@ namespace GPUDriven {
 
 	void MeshTable::discard(const ResourceManagers& resourceManagers) {
 		// Both go together. Ranges that are newer than the geometry would point past the end of it
-		resourceManagers.mMeshManager.discard(mHandles.mMesh);
-		resourceManagers.mShaderBufferManager.discard(mHandles.mMeshRanges);
+		resourceManagers.mMeshManager.discard(mHandles.mMeshHandle);
+		resourceManagers.mShaderBufferManager.discard(mHandles.mMeshRangesHandle);
 		mHandles = {};
 	}
 

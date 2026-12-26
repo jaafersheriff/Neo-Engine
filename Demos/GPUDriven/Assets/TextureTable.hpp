@@ -11,7 +11,7 @@ namespace GPUDriven {
 	constexpr uint32_t kNoTexture = UINT32_MAX;
 
 	// What the passes need to sample from a TextureTable
-	struct GPUTextures {
+	struct GPUTextureHandles {
 		neo::ShaderBufferHandle mTextures; // 64-bit bindless handle per texture, indexed by MaterialData::mAlbedoTexture and mNormalTexture
 		uint32_t mNumTextures = 0;
 	};
@@ -27,16 +27,16 @@ namespace GPUDriven {
 		//
 		// DEFERRED - textures that load late: gives kNoTexture if the texture isn't loaded, and nothing corrects that until
 		// the next discard. Instead, hand out the index right away and point the entry at a fallback until the load is done
-		[[nodiscard]] uint32_t findOrAdd(const neo::ResourceManagers& resourceManagers, const neo::TextureHandle& texture);
+		[[nodiscard]] uint32_t findOrAdd(const neo::ResourceManagers& resourceManagers, const neo::TextureHandle& textureHandle);
 
 		// Sends everything added so far to the GPU
-		const GPUTextures& upload(const neo::ResourceManagers& resourceManagers);
+		const GPUTextureHandles& upload(const neo::ResourceManagers& resourceManagers);
 
 		// Drops the table on both sides. The textures themselves belong to the materials, so they stay loaded and resident
 		void discard(const neo::ResourceManagers& resourceManagers);
 
 	private:
-		std::vector<neo::TextureHandle> mTextures;
-		GPUTextures mHandles;
+		std::vector<neo::TextureHandle> mTextureHandles;
+		GPUTextureHandles mHandles;
 	};
 }

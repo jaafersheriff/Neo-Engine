@@ -13,16 +13,16 @@ namespace GPUDriven {
 		return static_cast<uint32_t>(mObjects.size() - 1);
 	}
 
-	const GPUObjects& ObjectTable::upload(const ResourceManagers& resourceManagers) {
+	const GPUObjectsHandles& ObjectTable::upload(const ResourceManagers& resourceManagers) {
 		mHandles.mNumObjects = size();
-		mHandles.mObjects = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), ShaderBufferLoadDetails{
+		mHandles.mObjectsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectData)),
 			reinterpret_cast<const uint8_t*>(mObjects.data())
 		});
 
 		// Room for the worst case, where every object moves
 		const std::vector<ObjectUpdate> emptyUpdates(mObjects.size());
-		mHandles.mUpdates = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), ShaderBufferLoadDetails{
+		mHandles.mUpdatesHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(emptyUpdates.size() * sizeof(ObjectUpdate)),
 			reinterpret_cast<const uint8_t*>(emptyUpdates.data())
 		});
@@ -31,8 +31,8 @@ namespace GPUDriven {
 
 	void ObjectTable::discard(const ResourceManagers& resourceManagers) {
 		// asyncLoad returns an existing buffer as is, so a quick re-tick would get these stale transforms back
-		resourceManagers.mShaderBufferManager.discard(mHandles.mObjects);
-		resourceManagers.mShaderBufferManager.discard(mHandles.mUpdates);
+		resourceManagers.mShaderBufferManager.discard(mHandles.mObjectsHandle);
+		resourceManagers.mShaderBufferManager.discard(mHandles.mUpdatesHandle);
 		mHandles = {};
 		mObjects.clear();
 		mCountPerPass = {};

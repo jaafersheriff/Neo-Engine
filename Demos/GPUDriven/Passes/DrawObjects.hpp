@@ -44,12 +44,12 @@ namespace GPUDriven {
 			);
 
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)
-				|| !resourceManagers.mShaderBufferManager.isValid(objects.mObjects)
-				|| !resourceManagers.mShaderBufferManager.isValid(materials.mMaterials)
+				|| !resourceManagers.mShaderBufferManager.isValid(objects.mObjectsHandle)
+				|| !resourceManagers.mShaderBufferManager.isValid(materials.mMaterialsHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(textures.mTextures)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mCommands)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCounts)
-				|| !resourceManagers.mMeshManager.isValid(meshes.mMesh)) {
+				|| !resourceManagers.mMeshManager.isValid(meshes.mMeshHandle)) {
 				return;
 			}
 
@@ -72,12 +72,12 @@ namespace GPUDriven {
 			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
 
 			// Per-draw data. The vertex shader finds the object, the fragment shader finds the object's material
-			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(objects.mObjects), types::shader::Access::Read);
-			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(materials.mMaterials), types::shader::Access::Read);
+			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(objects.mObjectsHandle), types::shader::Access::Read);
+			auto materialBarrier = shader.bindShaderBuffer("Materials", resourceManagers.mShaderBufferManager.resolve(materials.mMaterialsHandle), types::shader::Access::Read);
 			auto textureBarrier = shader.bindShaderBuffer("Textures", resourceManagers.mShaderBufferManager.resolve(textures.mTextures), types::shader::Access::Read);
 
 			// Single mesh for all draws
-			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(meshes.mMesh);
+			const Mesh& sharedMesh = resourceManagers.mMeshManager.resolve(meshes.mMeshHandle);
 			glBindVertexArray(sharedMesh.mVAOID);
 
 			// TEMPORARY - raw GL, because neo::ShaderBarrier has no command barrier type yet. 

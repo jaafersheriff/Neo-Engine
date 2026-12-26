@@ -11,19 +11,20 @@ namespace GPUDriven {
 
 	// Everything the passes need to draw the scene. Handles and counts only, cheap to copy
 	struct GPUSceneHandles {
-		GPUMeshes mMeshes;
-		GPUTextures mTextures;
-		GPUMaterials mMaterials;
-		GPUObjects mObjects;
-		GPUDrawCommands mDrawCommands;
+		// TODO - each of these owns handles to GPU resources, but the tables also own them...there should only be one owner..
+		GPUMeshHandles mMeshes;
+		GPUTextureHandles mTextures;
+		GPUMaterialsHandles mMaterials;
+		GPUObjectsHandles mObjects;
+		GPUDrawCommandHandles mDrawCommands;
 	};
 
 	// The data behind the GPU driven path. Lives on the main thread, outside the ECS
 	// The render thread must not touch it. It reads GPUSceneComponent instead
 	struct GPUScene {
-		MeshTable mMeshes;
-		TextureTable mTextures;
-		MaterialTable mMaterials;
+		MeshTable mMeshTable;
+		TextureTable mTextureTable;
+		MaterialTable mMaterialTable;
 		ObjectTable mObjects;
 		DrawCommands mDrawCommands;
 

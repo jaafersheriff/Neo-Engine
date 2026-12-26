@@ -133,7 +133,7 @@ namespace GPUDriven {
 		/* Light */
 		{
 			SpatialComponent spatial(glm::vec3(0.f), glm::vec3(1.f));
-			spatial.setLookDir(glm::vec3(-0.7f, -0.6f, -0.32f));
+			spatial.setLookDir(glm::vec3(-0.54f, -0.8f, -0.25f));
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Light")
 				.attachComponent<SpatialComponent>(spatial)
@@ -144,7 +144,7 @@ namespace GPUDriven {
 		}
 
 		/* Objects */
-		_loadBistro(ecs, resourceManagers, mScene->mMeshes);
+		_loadBistro(ecs, resourceManagers, mScene->mMeshTable);
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();

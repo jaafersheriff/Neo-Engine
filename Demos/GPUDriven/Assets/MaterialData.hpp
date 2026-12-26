@@ -15,8 +15,8 @@ namespace GPUDriven {
 	// move to another entry, which also changes its mMaterialIndex
 	struct MaterialData {
 		glm::vec4 mAlbedo; // 16b
-		uint32_t mAlbedoTexture = kNoTexture; // 4b, index into the texture buffer
-		uint32_t mNormalTexture = kNoTexture; // 4b, index into the texture buffer
+		uint32_t mAlbedoTextureIndex = kNoTexture; // 4b, index into the texture buffer
+		uint32_t mNormalTextureIndex = kNoTexture; // 4b, index into the texture buffer
 		float mNormalScale = 1.f; // 4b
 		uint32_t mPadding = 0; // 4b, std430 rounds the struct up to the alignment of its vec4
 	};

@@ -34,9 +34,9 @@ namespace GPUDriven {
 	static_assert(sizeof(MeshRange) == 32, "Must match MeshRange in buildCommands.compute");
 
 	// What the passes need to draw from a MeshTable
-	struct GPUMeshes {
-		neo::MeshHandle mMesh; // Every mesh, packed into one
-		neo::ShaderBufferHandle mMeshRanges; // MeshRange per mesh, indexed by ObjectData::mMeshIndex
+	struct GPUMeshHandles {
+		neo::MeshHandle mMeshHandle; // Every mesh, packed into one
+		neo::ShaderBufferHandle mMeshRangesHandle; // MeshRange per mesh, indexed by ObjectData::mMeshIndex
 	};
 
 	// Every mesh the GPU driven path can draw. Owns the packed geometry, on the CPU and the GPU, and each mesh's index
@@ -57,7 +57,7 @@ namespace GPUDriven {
 		// Sends everything added so far to the GPU
 		// DEFERRED - streaming: meshes added after this aren't drawn until the next discard and upload. asyncLoad returns
 		// an existing resource as is, so growing in place needs either a new name or an append on neo::Mesh
-		const GPUMeshes& upload(const neo::ResourceManagers& resourceManagers);
+		const GPUMeshHandles& upload(const neo::ResourceManagers& resourceManagers);
 
 		// Drops the GPU copy only. The vertices can't be fetched again, so the CPU copy stays for the next upload
 		void discard(const neo::ResourceManagers& resourceManagers);
@@ -81,6 +81,6 @@ namespace GPUDriven {
 		// TODO - this probably shouldn't rely on MeshHandle - this is assuming the mesh was uploaded independently to the mesh manager
 		std::unordered_map<neo::MeshHandle, uint32_t> mIndices; // Index into mRanges
 
-		GPUMeshes mHandles;
+		GPUMeshHandles mHandles;
 	};
 }

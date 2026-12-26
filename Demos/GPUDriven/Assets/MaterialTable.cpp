@@ -10,8 +10,8 @@ namespace GPUDriven {
 		for (size_t i = 0; i < mMaterials.size(); i++) {
 			// TODO - introduce some MaterialData comparator
 			if (mMaterials[i].mAlbedo == material.mAlbedo
-				&& mMaterials[i].mAlbedoTexture == material.mAlbedoTexture
-				&& mMaterials[i].mNormalTexture == material.mNormalTexture
+				&& mMaterials[i].mAlbedoTextureIndex == material.mAlbedoTextureIndex
+				&& mMaterials[i].mNormalTextureIndex == material.mNormalTextureIndex
 				&& mMaterials[i].mNormalScale == material.mNormalScale) {
 				return static_cast<uint32_t>(i);
 			}
@@ -21,9 +21,9 @@ namespace GPUDriven {
 		return static_cast<uint32_t>(mMaterials.size() - 1);
 	}
 
-	const GPUMaterials& MaterialTable::upload(const ResourceManagers& resourceManagers) {
+	const GPUMaterialsHandles& MaterialTable::upload(const ResourceManagers& resourceManagers) {
 		mHandles.mNumMaterials = static_cast<uint32_t>(mMaterials.size());
-		mHandles.mMaterials = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), ShaderBufferLoadDetails{
+		mHandles.mMaterialsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mMaterials.size() * sizeof(MaterialData)),
 			reinterpret_cast<const uint8_t*>(mMaterials.data())
 		});
@@ -31,7 +31,7 @@ namespace GPUDriven {
 	}
 
 	void MaterialTable::discard(const ResourceManagers& resourceManagers) {
-		resourceManagers.mShaderBufferManager.discard(mHandles.mMaterials);
+		resourceManagers.mShaderBufferManager.discard(mHandles.mMaterialsHandle);
 		mHandles = {};
 		mMaterials.clear();
 	}

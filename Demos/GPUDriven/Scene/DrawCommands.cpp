@@ -9,7 +9,7 @@ using namespace neo;
 
 namespace GPUDriven {
 
-	const GPUDrawCommands& DrawCommands::allocate(const ResourceManagers& resourceManagers, const PassTypes::PerPass<uint32_t>& objectsPerPass) {
+	const GPUDrawCommandHandles& DrawCommands::allocate(const ResourceManagers& resourceManagers, const PassTypes::PerPass<uint32_t>& objectsPerPass) {
 		// The ranges sit back to back
 		uint32_t maxCommands = 0;
 		for (uint32_t i = 0; i < PassTypes::kCount; i++) {
