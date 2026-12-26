@@ -9,6 +9,7 @@
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
 #include "ECS/Component/LightComponent/MainLightComponent.hpp"
+#include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "GLBackend/ResolvedShaderInstance.hpp"
@@ -16,6 +17,7 @@
 
 #include "HAL/GpuScope.hpp"
 
+#include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
 #include "Renderer/RenderingSystems/RenderPass.hpp"
 
 namespace GPUDriven {
@@ -49,11 +51,19 @@ namespace GPUDriven {
 				return;
 			}
 
+			auto&& [lightEntity, _, light, lightSpatial] = *ecs.getSingleView<MainLightComponent, LightComponent, SpatialComponent>();
+			// Same receiver inputs as neo::drawForwardPBR
+			const CSMShadowInfo csmShadowInfo = extractCSMShadowInfo(ecs, lightEntity, resourceManagers.mTextureManager);
+
 			// Only alpha tested objects compile object.frag with ALPHA_TEST, because discard keeps the GPU from writing depth before it shades
 			ShaderDefines passDefines;
 			MakeDefine(ALPHA_TEST);
 			if constexpr (std::is_same_v<PassComponentT, AlphaTestComponent>) {
 				passDefines.set(ALPHA_TEST);
+			}
+			MakeDefine(ENABLE_SHADOWS);
+			if (csmShadowInfo.mValidCSMShadows) {
+				passDefines.set(ENABLE_SHADOWS);
 			}
 
 			auto& shader = resourceManagers.mShaderManager.resolveDefines(shaderHandle, passDefines);
@@ -64,9 +74,17 @@ namespace GPUDriven {
 			shader.bindUniform("V", cameraSpatial->getView());
 			shader.bindUniform("camPos", cameraSpatial->getPosition());
 
-			auto&& [_, __, light, lightSpatial] = *ecs.getSingleView<MainLightComponent, LightComponent, SpatialComponent>();
 			shader.bindUniform("lightRadiance", glm::vec4(light.mColor, light.mIntensity));
 			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
+
+			if (csmShadowInfo.mValidCSMShadows) {
+				const Texture& shadowMap = resourceManagers.mTextureManager.resolve(ecs.cGetComponent<CSMShadowMapComponent>(lightEntity)->mShadowMap);
+				shader.bindUniform("L0", csmShadowInfo.mLightArrays[0]);
+				shader.bindUniform("L1", csmShadowInfo.mLightArrays[1]);
+				shader.bindUniform("L2", csmShadowInfo.mLightArrays[2]);
+				shader.bindTexture("shadowMap", shadowMap);
+				shader.bindUniform("shadowMapResolution", glm::vec2(shadowMap.mWidth, shadowMap.mHeight));
+			}
 
 			// Per-draw data. The vertex shader finds the object, the fragment shader finds the object's material
 			auto objectBarrier = shader.bindShaderBuffer("Objects", resourceManagers.mShaderBufferManager.resolve(objects.mObjectsHandle), types::shader::Access::Read);

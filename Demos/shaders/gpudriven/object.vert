@@ -18,6 +18,14 @@ out vec2 fragTex;
 out vec4 fragTan;
 flat out uint fragMaterialIndex;
 
+#ifdef ENABLE_SHADOWS
+// Same cascade transforms as model.vert
+uniform mat4 L0;
+uniform mat4 L1;
+uniform mat4 L2;
+out vec4 shadowCoord[3];
+#endif
+
 void main() {
 	ObjectData object = objects[gl_BaseInstance];
 	fragPos = object.M * vec4(vertPos, 1.0);
@@ -34,4 +42,10 @@ void main() {
 	fragTan = vec4(mat3(object.M) * vertTan.xyz, vertTan.w); // Same as model.vert
 	fragMaterialIndex = object.materialIndex;
 	gl_Position = P * V * fragPos;
+
+#ifdef ENABLE_SHADOWS
+	shadowCoord[0] = L0 * fragPos;
+	shadowCoord[1] = L1 * fragPos;
+	shadowCoord[2] = L2 * fragPos;
+#endif
 }

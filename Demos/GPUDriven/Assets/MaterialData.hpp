@@ -34,5 +34,5 @@ namespace GPUDriven {
 				&& mRoughness == other.mRoughness;
 		}
 	};
-	static_assert(sizeof(MaterialData) == 64, "Must match MaterialData in object.frag");
+	static_assert(sizeof(MaterialData) == 64, "Must match MaterialData in materialData.glsl");
 }

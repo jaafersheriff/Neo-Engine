@@ -1,6 +1,7 @@
 #include "GPUDriven.hpp"
 #include "GPUDrivenParamsComponent.hpp"
 #include "Passes/BuildCommands.hpp"
+#include "Passes/DrawObjectShadows.hpp"
 #include "Passes/DrawObjects.hpp"
 #include "Passes/ScatterObjects.hpp"
 #include "Scene/CollectObjectUpdatesSystem.hpp"
@@ -12,6 +13,8 @@
 #include "ECS/ECS.hpp"
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/CameraComponent/CameraControllerComponent.hpp"
+#include "ECS/Component/CameraComponent/FrustumFitReceiverComponent.hpp"
+#include "ECS/Component/CameraComponent/FrustumFitSourceComponent.hpp"
 #include "ECS/Component/CameraComponent/MainCameraComponent.hpp"
 #include "ECS/Component/CollisionComponent/BoundingBoxComponent.hpp"
 #include "ECS/Component/EngineComponents/TagComponent.hpp"
@@ -22,11 +25,15 @@
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
 #include "ECS/Component/RenderingComponent/ForwardPBRRenderComponent.hpp"
+#include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
+#include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
+#include "ECS/Systems/CameraSystems/CSMFittingSystem.hpp"
 
 #include "Renderer/RenderingSystems/Blitter.hpp"
+#include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
 #include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
 #include "Renderer/RenderingSystems/TonemapRenderer.hpp"
 #include "GLBackend/Framebuffer.hpp"
@@ -71,6 +78,7 @@ namespace GPUDriven {
 						.attachComponent<MeshComponent>(node.mMeshHandle)
 						.attachComponent<BoundingBoxComponent>(node.mMin, node.mMax)
 						.attachComponent<ForwardPBRRenderComponent>()
+						.attachComponent<ShadowCasterRenderComponent>() // Only drawCSMShadows looks. drawObjectShadows draws every object
 						.attachComponent<MaterialComponent>(node.mMaterial);
 					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::AlphaTest) {
 						builder.attachComponent<AlphaTestComponent>();
@@ -130,21 +138,29 @@ namespace GPUDriven {
 				.attachComponent<CameraComponent>(1.f, 200.f, CameraComponent::Perspective{ 45.f, 1.f })
 				.attachComponent<CameraControllerComponent>(0.4f, 7.f)
 				.attachComponent<MainCameraComponent>()
+				.attachComponent<FrustumFitSourceComponent>()
 			));
 		}
 
 		/* Light */
 		{
 			SpatialComponent spatial(glm::vec3(0.f), glm::vec3(1.f));
-			spatial.setLookDir(glm::vec3(-0.54f, -0.8f, -0.25f));
+			spatial.setLookDir(glm::vec3(-0.08f, -0.98f, -0.13f));
+			CSMShadowMapComponent csmShadowMap(2048, resourceManagers.mTextureManager); // Cascade 0 is 2048, then each cascade halves it
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Light")
 				.attachComponent<SpatialComponent>(spatial)
-				// PBR's diffuse divides by pi, so this keeps lit surfaces as bright as Phong had them
-				.attachComponent<LightComponent>(glm::vec3(1.f), glm::pi<float>())
+				.attachComponent<LightComponent>(glm::vec3(1.f), 2.f * glm::pi<float>())
 				.attachComponent<MainLightComponent>()
 				.attachComponent<DirectionalLightComponent>()
+				// Only for CSMFittingSystem and extractCSMShadowInfo, which look for one. The cascades get their own cameras
+				.attachComponent<CameraComponent>(-1.f, 1000.f, CameraComponent::Orthographic{ glm::vec2(-100.f, 100.f), glm::vec2(-100.f, 100.f) })
+				.attachComponent<CSMShadowMapComponent>(csmShadowMap)
+				.attachComponent<FrustumFitReceiverComponent>(15.f) // Extends each cascade's depth range, so casters outside its bounds still land in it
 			));
+			for (auto& csmCamera : createCSMCameras()) {
+				ecs.submitEntity(std::move(csmCamera));
+			}
 		}
 
 		/* Objects */
@@ -152,6 +168,7 @@ namespace GPUDriven {
 
 		/* Systems - order matters! */
 		ecs.addSystem<CameraControllerSystem>();
+		ecs.addSystem<CSMFittingSystem>(); // After the camera moves, so the cascades fit this frame's view
 		ecs.addSystem<CollectObjectUpdatesSystem>(); // Last, after everything that moves objects
 	}
 
@@ -183,12 +200,14 @@ namespace GPUDriven {
 		);
 		renderPasses.clear(sceneTargetHandle, types::framebuffer::AttachmentBit::Color | types::framebuffer::AttachmentBit::Depth, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Scene Target");
 
+		const ECS::Entity lightEntity = std::get<0>(*ecs.getSingleView<MainLightComponent, CSMShadowMapComponent>());
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
 		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
 		const auto sceneView = ecs.cGetComponent<GPUSceneComponent>();
 		if (params.mGPUDriven && sceneView) {
 			const GPUSceneHandles& scene = std::get<1>(*sceneView).mHandles;
 			scatterObjects(renderPasses, scene.mObjects);
+			drawObjectShadows(renderPasses, resourceManagers, ecs, lightEntity, scene);
 
 			// TODO - move PV extraction to buildCommands once freeze debugging is gone
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
@@ -198,6 +217,8 @@ namespace GPUDriven {
 			drawObjects<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
+			drawCSMShadows<OpaqueComponent>(renderPasses, resourceManagers, ecs, lightEntity, true);
+			drawCSMShadows<AlphaTestComponent>(renderPasses, resourceManagers, ecs, lightEntity);
 			drawForwardPBR<OpaqueComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 			drawForwardPBR<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 		}
