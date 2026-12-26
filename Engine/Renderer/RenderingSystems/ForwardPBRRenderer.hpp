@@ -7,6 +7,8 @@
 #include "ECS/Component/CameraComponent/CSMCameraComponent.hpp"
 
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
+#include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
+#include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/TransparentComponent.hpp"
 #include "ECS/Component/RenderingComponent/ForwardPBRRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
@@ -33,6 +35,8 @@
 
 namespace neo {
 
+	// TODO - drawForwardPBR should handle DoubleSidedComponent, SingleSidedComponent and neither internally, since they are engine components
+	// Move the render pass body into a helper and issue one render pass per cull state here, so callers stop splitting their calls by side
 	template<typename... CompTs>
 	inline void drawForwardPBR(
 		RenderPasses& renderPasses, 
@@ -45,8 +49,14 @@ namespace neo {
 
 		bool containsAlphaTest = (std::is_same_v<AlphaTestComponent, CompTs> || ...);
 		bool containsTransparency = (std::is_same_v<TransparentComponent, CompTs> || ...);
+		constexpr bool containsDoubleSided = (std::is_same_v<DoubleSidedComponent, CompTs> || ...);
+		// TODO - move this static_assert somewhere every user of DoubleSidedComponent and SingleSidedComponent can share it
+		static_assert(!(containsDoubleSided && (std::is_same_v<SingleSidedComponent, CompTs> || ...)), "An entity is either single or double sided");
 
 		RenderState renderState;
+		if constexpr (containsDoubleSided) {
+			renderState.mCullFace = std::nullopt;
+		}
 		if (containsTransparency) {
 			renderState.mBlendState = BlendState{
 				BlendEquation::Add,
@@ -80,6 +90,10 @@ namespace neo {
 			}
 			if (containsTransparency) {
 				passDefines.set(TRANSPARENT);
+			}
+			MakeDefine(DOUBLE_SIDED);
+			if constexpr (containsDoubleSided) {
+				passDefines.set(DOUBLE_SIDED);
 			}
 
 			bool directionalLight = ecs.has<DirectionalLightComponent>(lightEntity);

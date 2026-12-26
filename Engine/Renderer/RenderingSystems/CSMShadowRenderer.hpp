@@ -4,6 +4,8 @@
 
 #include "ECS/Component/CameraComponent/CSMCameraComponent.hpp"
 #include "ECS/Component/CameraComponent/FrustumComponent.hpp"
+#include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
+#include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
 
 #include "GLBackend/SourceShader.hpp"
 #include "GLBackend/ResolvedShaderInstance.hpp"
@@ -48,10 +50,15 @@ namespace neo {
 				renderPasses.clear(shadowMapHandle, types::framebuffer::AttachmentBit::Depth, glm::uvec4(0), "Clear single CSM");
 			}
 
-			RenderState cullFront;
-			cullFront.mCullFace = CullFace::Front;
+			// TODO - move this static_assert somewhere every user of DoubleSidedComponent and SingleSidedComponent can share it
+			static_assert(!((std::is_same_v<DoubleSidedComponent, CompTs> || ...) && (std::is_same_v<SingleSidedComponent, CompTs> || ...)), "An entity is either single or double sided");
+			RenderState renderState;
+			renderState.mCullFace = CullFace::Front;
+			if constexpr ((std::is_same_v<DoubleSidedComponent, CompTs> || ...)) {
+				renderState.mCullFace = std::nullopt;
+			}
 			const Texture& shadowTexture = resourceManagers.mTextureManager.resolve(shadowMap);
-			renderPasses.renderPass(shadowMapHandle, glm::uvec2(shadowTexture.mWidth >> slice, shadowTexture.mHeight >> slice), cullFront, [cameraEntity, shaderHandle](const ResourceManagers& resourceManagers, const ECS& ecs) {
+			renderPasses.renderPass(shadowMapHandle, glm::uvec2(shadowTexture.mWidth >> slice, shadowTexture.mHeight >> slice), renderState, [cameraEntity, shaderHandle](const ResourceManagers& resourceManagers, const ECS& ecs) {
 				TRACY_GPUN("_drawSingleCSM");
 
 				NEO_ASSERT(ecs.has<SpatialComponent>(cameraEntity) && ecs.has<CameraComponent>(cameraEntity), "Light entity is just wrong");
@@ -170,6 +177,8 @@ namespace neo {
 		}
 	}
 
+	// TODO - drawCSMShadows should handle DoubleSidedComponent, SingleSidedComponent and neither internally, since they are engine components
+	// Move the render pass body of _drawSingleCSM into a helper and issue one render pass per cull state here, so callers stop splitting their calls by side
 	template<typename... CompTs>
 	inline void drawCSMShadows(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const ECS& ecs, ECS::Entity lightEntity, bool clear = false) {
 		TRACY_ZONE();

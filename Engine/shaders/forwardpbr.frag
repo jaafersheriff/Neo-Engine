@@ -95,6 +95,10 @@ void main() {
 #endif
 
 	vec3 fNorm = normalize(fragNor);
+#ifdef DOUBLE_SIDED
+	// glTF lights back faces with the flipped normal
+	fNorm = gl_FrontFacing ? fNorm : -fNorm;
+#endif
 #ifdef NORMAL_MAP
 	#ifdef TANGENTS
 	fNorm = getNormal(fNorm, texture(normalMap, fragTex).rgb, normalMapScale, fragTan);

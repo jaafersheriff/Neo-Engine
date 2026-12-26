@@ -21,12 +21,14 @@
 #include "ECS/Component/HardwareComponent/ViewportDetailsComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
+#include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/OpaqueComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
 #include "ECS/Component/RenderingComponent/ForwardPBRRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
+#include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
@@ -61,7 +63,7 @@ namespace GPUDriven {
 		void _loadBistro(ECS& ecs, ResourceManagers& resourceManagers, MeshTable& meshes) {
 			Loader::loadGltfScene(ecs, resourceManagers, "Bistro/bistro_metalrough.gltf", glm::mat4(1.f),
 				[&meshes](ECS& ecs, const GLTFImporter::MeshNode& node) {
-					// DEFERRED - 6g: transparent objects, and double-sided ones. Both modes cull every back face
+					// DEFERRED - 6g: transparent objects
 					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::Transparent) {
 						return;
 					}
@@ -85,6 +87,12 @@ namespace GPUDriven {
 					}
 					else {
 						builder.attachComponent<OpaqueComponent>();
+					}
+					if (node.mDoubleSided) {
+						builder.attachComponent<DoubleSidedComponent>();
+					}
+					else {
+						builder.attachComponent<SingleSidedComponent>();
 					}
 					ecs.submitEntity(std::move(builder));
 				});
@@ -217,10 +225,14 @@ namespace GPUDriven {
 			drawObjects<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
-			drawCSMShadows<OpaqueComponent>(renderPasses, resourceManagers, ecs, lightEntity, true);
-			drawCSMShadows<AlphaTestComponent>(renderPasses, resourceManagers, ecs, lightEntity);
-			drawForwardPBR<OpaqueComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawCSMShadows<OpaqueComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity, true);
+			drawCSMShadows<OpaqueComponent, DoubleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
+			drawCSMShadows<AlphaTestComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
+			drawCSMShadows<AlphaTestComponent, DoubleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
+			drawForwardPBR<OpaqueComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 		}
 
 		auto outputTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(
