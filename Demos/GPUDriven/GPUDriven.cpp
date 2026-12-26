@@ -32,9 +32,9 @@
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
 #include "ECS/Systems/CameraSystems/CSMFittingSystem.hpp"
 
-#include "Renderer/RenderingSystems/Blitter.hpp"
 #include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
 #include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
+#include "Renderer/RenderingSystems/FXAARenderer.hpp"
 #include "Renderer/RenderingSystems/TonemapRenderer.hpp"
 #include "GLBackend/Framebuffer.hpp"
 #include "Renderer/RenderingSystems/RenderPass.hpp"
@@ -231,7 +231,8 @@ namespace GPUDriven {
 			resourceManagers.mTextureManager
 		);
 		renderPasses.clear(outputTargetHandle, types::framebuffer::AttachmentBit::Color, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Output");
-		blit(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, sceneColor), "Blit Tonemapped");
+		// FXAA finds edges by luma, so it runs on the tonemapped sRGB image rather than the linear HDR one
+		drawFXAA(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, sceneColor));
 	}
 
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {
