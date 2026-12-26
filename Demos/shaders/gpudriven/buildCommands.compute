@@ -29,11 +29,12 @@ layout(std430, binding = 2) writeonly buffer Commands {
 	DrawCommand commands[];
 };
 
-layout(std430, binding = 3) buffer DrawCount {
-	uint drawCount; // 0 when this starts
+layout(std430, binding = 3) buffer DrawCounts {
+	uint drawCounts[]; // Commands written per pass. BuildCommands.cpp zeroes drawCounts after every dispatch
 };
 
 uniform uint numObjects;
+uniform uvec3 startIndex; // Per pass, the index in commands[] where the pass's range starts
 uniform mat4 cullPV; // World to clip space, for the camera that culls. Not always the one that draws
 
 layout(local_size_x = 64) in; // Must match kGroupSize in BuildCommands.cpp
@@ -79,7 +80,9 @@ void main() {
 		return;
 	}
 
-	uint slot = atomicAdd(drawCount, 1u);
+	// Each pass packs its commands together at the start of its own range
+	uint passIndex = objects[index].passIndex;
+	uint slot = startIndex[passIndex] + atomicAdd(drawCounts[passIndex], 1u);
 
 	commands[slot].indexCount = range.indexCount;
 	commands[slot].instanceCount = 1u;

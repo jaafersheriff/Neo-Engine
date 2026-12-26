@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ObjectData.hpp"
+#include "PassTypes.hpp"
 
 #include "ResourceManager/ResourceManagers.hpp"
 
@@ -29,6 +30,8 @@ namespace GPUDriven {
 
 		[[nodiscard]] uint32_t size() const { return static_cast<uint32_t>(mObjects.size()); }
 
+		[[nodiscard]] const PassTypes::PerPass<uint32_t>& countPerPass() const { return mCountPerPass; }
+
 		// Sends everything added so far to the GPU. Can't be empty
 		const GPUObjects& upload(const neo::ResourceManagers& resourceManagers);
 
@@ -37,6 +40,7 @@ namespace GPUDriven {
 
 	private:
 		std::vector<ObjectData> mObjects;
+		PassTypes::PerPass<uint32_t> mCountPerPass = {}; // Kept up to date by add
 		GPUObjects mHandles;
 	};
 }

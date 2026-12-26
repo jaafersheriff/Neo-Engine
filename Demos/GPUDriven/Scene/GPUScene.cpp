@@ -10,7 +10,7 @@ namespace GPUDriven {
 		handles.mTextures = mTextures.upload(resourceManagers);
 		handles.mMaterials = mMaterials.upload(resourceManagers);
 		handles.mObjects = mObjects.upload(resourceManagers);
-		handles.mDrawCommands = mDrawCommands.allocate(resourceManagers, mObjects.size()); // Worst case, every object is visible
+		handles.mDrawCommands = mDrawCommands.allocate(resourceManagers, mObjects.countPerPass());
 		return handles;
 	}
 

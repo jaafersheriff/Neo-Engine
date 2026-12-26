@@ -28,14 +28,14 @@ namespace GPUDriven {
 			if (!resourceManagers.mShaderBufferManager.isValid(objects.mObjects)
 				|| !resourceManagers.mShaderBufferManager.isValid(meshes.mMeshRanges)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mCommands)
-				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCount)) {
+				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCounts)) {
 				return;
 			}
 			// Resolve these even if the shader isn't ready, because buffers that go unused for a few frames are evicted
 			const ShaderBuffer& objectBuffer = resourceManagers.mShaderBufferManager.resolve(objects.mObjects);
 			const ShaderBuffer& meshRangeBuffer = resourceManagers.mShaderBufferManager.resolve(meshes.mMeshRanges);
 			const ShaderBuffer& commandBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands);
-			const ShaderBuffer& drawCountBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCount);
+			const ShaderBuffer& drawCountsBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCounts);
 
 			if (!resourceManagers.mShaderManager.isValid(shaderHandle)) {
 				return;
@@ -46,22 +46,25 @@ namespace GPUDriven {
 
 			shader.bindUniform("numObjects", objects.mNumObjects);
 			shader.bindUniform("cullPV", cullPV);
+			// startIndex is a uvec3 with one component per pass, because bindUniform can't take an array
+			static_assert(PassTypes::kCount == 3, "Must match startIndex in buildCommands.compute");
+			shader.bindUniform("startIndex", glm::uvec3(drawCommands.mRanges[0].mStartIndex, drawCommands.mRanges[1].mStartIndex, drawCommands.mRanges[2].mStartIndex));
 
 			auto objectBarrier = shader.bindShaderBuffer("Objects", objectBuffer, types::shader::Access::Read);
 			auto meshRangeBarrier = shader.bindShaderBuffer("MeshRanges", meshRangeBuffer, types::shader::Access::Read);
 			auto commandBarrier = shader.bindShaderBuffer("Commands", commandBuffer, types::shader::Access::Write);
-			auto drawCountBarrier = shader.bindShaderBuffer("DrawCount", drawCountBuffer, types::shader::Access::ReadWrite);
+			auto drawCountsBarrier = shader.bindShaderBuffer("DrawCounts", drawCountsBuffer, types::shader::Access::ReadWrite);
 
 			shader.dispatch({ (objects.mNumObjects + kGroupSize - 1) / kGroupSize, 1, 1 }); // Rounded up
 
-			// The count is only ever added to, so reset it for the next frame. It starts at 0 when it's created
+			// buildCommands.compute only ever adds to mDrawCounts, so zero mDrawCounts for the next frame
 			// Queued from the render thread, so it can't hit the hazard in ResourceManagerInterface::transact: this job
 			// has already drained its transactions, and the next one drains this before it builds commands
-			// The barrier makes the clear wait for the shader's writes
+			// glMemoryBarrier makes the clear wait for buildCommands.compute to finish writing mDrawCounts
 			// TEMPORARY - raw GL, because neo::ShaderBarrier has no buffer update type
 			glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-			resourceManagers.mShaderBufferManager.transact(drawCommands.mDrawCount, [](ShaderBuffer& buffer) {
-				buffer.clear<uint32_t>(sizeof(uint32_t), 0u);
+			resourceManagers.mShaderBufferManager.transact(drawCommands.mDrawCounts, [](ShaderBuffer& buffer) {
+				buffer.clear<uint32_t>(PassTypes::kCount * sizeof(uint32_t), 0u);
 			});
 			
 		}, "Build Commands");

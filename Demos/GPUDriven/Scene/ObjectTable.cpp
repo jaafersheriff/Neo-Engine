@@ -9,6 +9,7 @@ namespace GPUDriven {
 
 	uint32_t ObjectTable::add(const ObjectData& object) {
 		mObjects.push_back(object);
+		mCountPerPass[object.mPassIndex]++;
 		return static_cast<uint32_t>(mObjects.size() - 1);
 	}
 
@@ -34,5 +35,6 @@ namespace GPUDriven {
 		resourceManagers.mShaderBufferManager.discard(mHandles.mUpdates);
 		mHandles = {};
 		mObjects.clear();
+		mCountPerPass = {};
 	}
 }

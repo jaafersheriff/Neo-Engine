@@ -10,7 +10,8 @@
 
 namespace GPUDriven {
 
-	// Fills the command buffer on the GPU, with one command per object that cullPV can see
+	// Fills the command buffer on the GPU, with one command per object that cullPV can see. Each goes in the range of
+	// the object's pass
 	// Must come after scatterObjects and before drawObjects
 	// TODO - this could return the command buffer..?
 	void buildCommands(neo::RenderPasses& renderPasses, const GPUMeshes& meshes, const GPUObjects& objects, const GPUDrawCommands& drawCommands, const glm::mat4& cullPV);

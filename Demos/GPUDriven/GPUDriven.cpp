@@ -17,6 +17,7 @@
 #include "ECS/Component/EngineComponents/TagComponent.hpp"
 #include "ECS/Component/HardwareComponent/ViewportDetailsComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
+#include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
 #include "ECS/Component/RenderingComponent/OpaqueComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
@@ -50,8 +51,8 @@ namespace GPUDriven {
 		void _loadSponza(ECS& ecs, ResourceManagers& resourceManagers, MeshTable& meshes) {
 			Loader::loadGltfScene(ecs, resourceManagers, "Sponza/Sponza.gltf", glm::scale(glm::mat4(1.f), glm::vec3(1.6f)),
 				[&meshes](ECS& ecs, const GLTFImporter::MeshNode& node) {
-					// DEFERRED - 6d: alpha tested and transparent objects need their own passes
-					if (node.mAlphaMode != GLTFImporter::MeshNode::AlphaMode::Opaque) {
+					// DEFERRED - 6g: transparent objects, and double-sided ones. Both modes cull every back face
+					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::Transparent) {
 						return;
 					}
 
@@ -67,8 +68,13 @@ namespace GPUDriven {
 						.attachComponent<MeshComponent>(node.mMeshHandle)
 						.attachComponent<BoundingBoxComponent>(node.mMin, node.mMax)
 						.attachComponent<PhongRenderComponent>()
-						.attachComponent<OpaqueComponent>()
 						.attachComponent<MaterialComponent>(node.mMaterial);
+					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::AlphaTest) {
+						builder.attachComponent<AlphaTestComponent>();
+					}
+					else {
+						builder.attachComponent<OpaqueComponent>();
+					}
 					ecs.submitEntity(std::move(builder));
 				});
 		}
@@ -167,10 +173,13 @@ namespace GPUDriven {
 			// TODO - move PV extraction to buildCommands once freeze debugging is gone
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
 			buildCommands(renderPasses, scene.mMeshes, scene.mObjects, scene.mDrawCommands, params.mFreezeCulling ? params.mFrozenCullPV : PV);
-			drawObjects(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene);
+			// DEFERRED - 6g: drawObjects<TransparentComponent>, which needs blending and back to front commands
+			drawObjects<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene);
+			drawObjects<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene);
 		}
 		else {
 			drawPhong<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
+			drawPhong<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
 		}
 	}
 
