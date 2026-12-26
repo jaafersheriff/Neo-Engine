@@ -62,9 +62,10 @@ namespace GPUDriven {
 			const auto& cameraSpatial = ecs.cGetComponent<SpatialComponent>(cameraEntity);
 			shader.bindUniform("P", ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj());
 			shader.bindUniform("V", cameraSpatial->getView());
+			shader.bindUniform("camPos", cameraSpatial->getPosition());
 
 			auto&& [_, __, light, lightSpatial] = *ecs.getSingleView<MainLightComponent, LightComponent, SpatialComponent>();
-			shader.bindUniform("lightCol", light.mColor);
+			shader.bindUniform("lightRadiance", glm::vec4(light.mColor, light.mIntensity));
 			shader.bindUniform("lightDir", -lightSpatial.getLookDir());
 
 			// Per-draw data. The vertex shader finds the object, the fragment shader finds the object's material

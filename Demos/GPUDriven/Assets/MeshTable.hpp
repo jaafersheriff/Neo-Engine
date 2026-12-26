@@ -62,6 +62,7 @@ namespace GPUDriven {
 			std::vector<float> mPositions; // 3 per vertex
 			std::vector<float> mNormals;   // 3 per vertex
 			std::vector<float> mUVs;       // 2 per vertex
+			std::vector<float> mTangents;  // 4 per vertex. All zeroes for meshes without tangents
 			std::vector<PackedIndex> mIndices;
 		};
 

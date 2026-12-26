@@ -53,6 +53,7 @@ namespace GPUDriven {
 		details.mVertexBuffers[types::mesh::VertexType::Position] = floatBuffer(mGeometry.mPositions, 3);
 		details.mVertexBuffers[types::mesh::VertexType::Normal] = floatBuffer(mGeometry.mNormals, 3);
 		details.mVertexBuffers[types::mesh::VertexType::Texture0] = floatBuffer(mGeometry.mUVs, 2);
+		details.mVertexBuffers[types::mesh::VertexType::Tangent] = floatBuffer(mGeometry.mTangents, 4);
 		details.mElementBuffer = {
 			static_cast<uint32_t>(mGeometry.mIndices.size()),
 			kPackedIndexFormat,
@@ -118,6 +119,7 @@ namespace GPUDriven {
 		copyFloatBuffer(types::mesh::VertexType::Position, mGeometry.mPositions, 3);
 		copyFloatBuffer(types::mesh::VertexType::Normal, mGeometry.mNormals, 3);
 		copyFloatBuffer(types::mesh::VertexType::Texture0, mGeometry.mUVs, 2);
+		copyFloatBuffer(types::mesh::VertexType::Tangent, mGeometry.mTangents, 4);
 
 		// Meshes come with either index size, and the packed geometry only has one
 		auto copyIndices = [&](const auto* source) {

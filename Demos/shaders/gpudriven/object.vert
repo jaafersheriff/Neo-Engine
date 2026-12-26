@@ -1,6 +1,7 @@
 layout(location = 0) in vec3 vertPos;
 layout(location = 1) in vec3 vertNor;
 layout(location = 2) in vec2 vertTex;
+layout(location = 3) in vec4 vertTan; // All zeroes for meshes without tangents
 
 #include "gpudriven/objectData.glsl"
 
@@ -14,6 +15,7 @@ uniform mat4 V;
 out vec4 fragPos;
 out vec3 fragNor;
 out vec2 fragTex;
+out vec4 fragTan;
 flat out uint fragMaterialIndex;
 
 void main() {
@@ -29,6 +31,7 @@ void main() {
 	fragNor = N * vertNor;
 
 	fragTex = vertTex;
+	fragTan = vec4(mat3(object.M) * vertTan.xyz, vertTan.w); // Same as model.vert
 	fragMaterialIndex = object.materialIndex;
 	gl_Position = P * V * fragPos;
 }

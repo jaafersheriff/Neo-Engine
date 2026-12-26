@@ -48,7 +48,7 @@ vec3 F_Schlick(float u, vec3 f0) {
     return f + f0 * (1.0 - f);
 }
 
-void brdf(in PBRMaterial pbrMaterial, in PBRLight pbrLight, out PBRColor pbrColor) {
+void brdf(in PBRMaterial pbrMaterial, in PBRLight pbrLight, inout PBRColor pbrColor) {
 	vec3 H = normalize(pbrLight.L + pbrMaterial.V);
     float NdotH = saturate(dot(pbrMaterial.N, H));
     float NdotV = abs(dot(pbrMaterial.N, pbrMaterial.V));

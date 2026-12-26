@@ -8,11 +8,7 @@ namespace GPUDriven {
 
 	uint32_t MaterialTable::findOrAdd(const MaterialData& material) {
 		for (size_t i = 0; i < mMaterials.size(); i++) {
-			// TODO - introduce some MaterialData comparator
-			if (mMaterials[i].mAlbedo == material.mAlbedo
-				&& mMaterials[i].mAlbedoTextureIndex == material.mAlbedoTextureIndex
-				&& mMaterials[i].mNormalTextureIndex == material.mNormalTextureIndex
-				&& mMaterials[i].mNormalScale == material.mNormalScale) {
+			if (mMaterials[i] == material) {
 				return static_cast<uint32_t>(i);
 			}
 		}

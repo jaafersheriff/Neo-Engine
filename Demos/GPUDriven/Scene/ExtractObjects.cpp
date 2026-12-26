@@ -24,17 +24,18 @@ namespace GPUDriven {
 				continue;
 			}
 
-			const uint32_t albedoTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mAlbedoMap);
-			const uint32_t normalTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mNormalMap);
-			const uint32_t materialIndex = scene.mMaterialTable.findOrAdd(
-				// TODO - material data construction should move to material table
-				MaterialData{ 
-					material.mAlbedoColor, 
-					albedoTextureIndex, 
-					normalTextureIndex, 
-					material.mNormalScale 
-				}
-			);
+			// TODO - material data construction should move to material table
+			MaterialData materialData;
+			materialData.mAlbedo = material.mAlbedoColor;
+			materialData.mEmissiveFactor = material.mEmissiveFactor;
+			materialData.mEmissiveTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mEmissiveMap);
+			materialData.mAlbedoTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mAlbedoMap);
+			materialData.mNormalTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mNormalMap);
+			materialData.mMetalRoughnessTextureIndex = scene.mTextureTable.findOrAdd(resourceManagers, material.mMetallicRoughnessMap);
+			materialData.mNormalScale = material.mNormalScale;
+			materialData.mMetalness = material.mMetallic;
+			materialData.mRoughness = material.mRoughness;
+			const uint32_t materialIndex = scene.mMaterialTable.findOrAdd(materialData);
 			const uint32_t slot = scene.mObjects.add(
 				// TODO - object construction should move to object table
 				ObjectData{ 
