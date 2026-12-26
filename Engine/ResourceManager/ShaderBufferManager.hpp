@@ -11,6 +11,7 @@ namespace neo {
 	struct ShaderBufferLoadDetails {
 		uint32_t mByteSize = 0; // Can't be 0, GL can't bind an empty buffer
 		const uint8_t* mData = nullptr; // Optional, zeroes without it
+		bool mEvictable = true; // False for buffers their owner discards. Otherwise a few frames without a resolve evict it
 	};
 	using ShaderBufferHandle = ResourceHandle<ShaderBuffer>;
 

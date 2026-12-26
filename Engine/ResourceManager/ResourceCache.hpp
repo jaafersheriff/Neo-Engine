@@ -7,6 +7,7 @@
 #include <entt/container/dense_map.hpp>
 
 #include <chrono>
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -52,6 +53,9 @@ namespace neo {
 		using Handle = ResourceHandle<ResourceType>;
 		using Entry = CachedResource<ResourceType>;
 		static constexpr bool kTracksEviction = RetainFrames > 0;
+		// mFramesUntilEviction value of an entry that age never expires
+		static constexpr uint8_t kNeverEvict = UINT8_MAX;
+		static_assert(RetainFrames < kNeverEvict, "RetainFrames collides with kNeverEvict");
 
 		// Deliberately does NOT count as a use
 		template<typename Func>
@@ -95,7 +99,8 @@ namespace neo {
 			return const_cast<Entry*>(std::as_const(*this).resolve(handle));
 		}
 
-		void insert(Handle handle, Entry&& entry) {
+		// evictable is only read by caches that track eviction. False keeps the entry until erase or extract
+		void insert(Handle handle, Entry&& entry, bool evictable = true) {
 			NEO_ASSERT(isRenderThread(), "Cache insert off the render thread - publishing a resource belongs to a tick");
 			std::unique_lock<std::shared_mutex> lock(mMutex);
 			entry.mHandle = handle;
@@ -104,7 +109,9 @@ namespace neo {
 			EntryPosition entryPos = _getEntryPosition(handle);
 			if (entryPos != kInvalidEntryPosition) {
 				mEntries[entryPos] = std::make_unique<Entry>(std::move(entry));
-				_markUsed(entryPos);
+				if constexpr (kTracksEviction) {
+					mFramesUntilEviction[entryPos] = evictable ? RetainFrames : kNeverEvict;
+				}
 				return;
 			}
 
@@ -112,7 +119,7 @@ namespace neo {
 			mEntryPositions.insert_or_assign(handle, static_cast<EntryPosition>(mEntries.size()));
 			mEntries.emplace_back(std::make_unique<Entry>(std::move(entry)));
 			if constexpr (kTracksEviction) {
-				mFramesUntilEviction.emplace_back(RetainFrames);
+				mFramesUntilEviction.emplace_back(evictable ? RetainFrames : kNeverEvict);
 			}
 		}
 
@@ -154,7 +161,7 @@ namespace neo {
 					onExpired(mEntries[i]->mHandle);
 				}
 				else {
-					mFramesUntilEviction[i]--;
+					mFramesUntilEviction[i] -= mFramesUntilEviction[i] != kNeverEvict;
 				}
 			}
 		}
@@ -190,7 +197,8 @@ namespace neo {
 
 		void _markUsed(EntryPosition entryPos) const {
 			if constexpr (kTracksEviction) {
-				mFramesUntilEviction[entryPos] = RetainFrames;
+				// kNeverEvict is above RetainFrames, so max leaves entries that never evict alone
+				mFramesUntilEviction[entryPos] = std::max(mFramesUntilEviction[entryPos], RetainFrames);
 			}
 			else {
 				static_cast<void>(entryPos);

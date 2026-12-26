@@ -64,7 +64,8 @@ namespace GPUDriven {
 		mHandles.mMeshHandle = resourceManagers.mMeshManager.asyncLoad(HashedString("Shared Geometry"), details);
 		mHandles.mMeshRangesHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Mesh Ranges"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mRanges.size() * sizeof(MeshRange)),
-			reinterpret_cast<const uint8_t*>(mRanges.data())
+			reinterpret_cast<const uint8_t*>(mRanges.data()),
+			false
 		});
 		return mHandles;
 	}

@@ -75,7 +75,7 @@ namespace neo {
 			for (auto& details : swapQueue) {
 				TRACY_GPUN("Create Single");
 				if (std::optional<CachedResource<ShaderBuffer>> buffer = ShaderBufferLoader{}.load(details.mLoadDetails, details.mDebugName)) {
-					mCache.insert(details.mHandle, std::move(*buffer));
+					mCache.insert(details.mHandle, std::move(*buffer), details.mLoadDetails.mEvictable);
 				}
 				else {
 					NEO_LOG_E("Failed to load shader buffer %s", details.mDebugName.value_or("").c_str());

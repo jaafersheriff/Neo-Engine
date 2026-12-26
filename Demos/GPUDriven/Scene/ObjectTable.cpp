@@ -18,12 +18,15 @@ namespace GPUDriven {
 		mHandles.mCountPerPass = mCountPerPass;
 		mHandles.mObjectsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectData)),
-			reinterpret_cast<const uint8_t*>(mObjects.data())
+			reinterpret_cast<const uint8_t*>(mObjects.data()),
+			false
 		});
 
 		// Room for the worst case, where every object moves
 		mHandles.mUpdatesHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Object Updates"), ShaderBufferLoadDetails{
-			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectUpdate))
+			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectUpdate)),
+			nullptr,
+			false
 		});
 		return mHandles;
 	}

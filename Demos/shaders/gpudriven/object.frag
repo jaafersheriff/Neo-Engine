@@ -102,7 +102,7 @@ void main() {
 
 	color.rgb = pbrColor.directDiffuse
 		+ pbrColor.directSpecular
-		+ calculateIndirectDiffuse(pbrMaterial.albedo, pbrMaterial.metalness, pbrLight.radiance)
+		+ calculateIndirectDiffuse(pbrMaterial.albedo, pbrMaterial.metalness, pbrLight.radiance, 0.003)
 		+ emissive;
 	color.a = 1.0;
 }

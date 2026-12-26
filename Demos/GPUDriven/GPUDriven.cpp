@@ -82,7 +82,7 @@ namespace GPUDriven {
 				});
 		}
 
-		// The buffers only exist while the GPU driven path is drawing, because unused ones are evicted after a few frames
+		// The tables' buffers never evict, so _discardScene is what frees them
 		void _createScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
 			extractObjects(ecs, resourceManagers, scene);
 			if (scene.mObjects.size() == 0) {

@@ -63,7 +63,8 @@ namespace GPUDriven {
 		const std::vector<uint64_t> emptyHandles(std::max<size_t>(mTextureHandles.size(), 1)); // Buffers can't be empty
 		mHandles.mTextures = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Textures"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(emptyHandles.size() * sizeof(uint64_t)),
-			reinterpret_cast<const uint8_t*>(emptyHandles.data())
+			reinterpret_cast<const uint8_t*>(emptyHandles.data()),
+			false
 		});
 		if (!mTextureHandles.empty()) {
 			_uploadTextureHandles(resourceManagers, mHandles.mTextures, mTextureHandles);

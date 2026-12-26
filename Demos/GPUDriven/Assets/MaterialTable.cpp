@@ -21,7 +21,8 @@ namespace GPUDriven {
 		mHandles.mNumMaterials = static_cast<uint32_t>(mMaterials.size());
 		mHandles.mMaterialsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Materials"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mMaterials.size() * sizeof(MaterialData)),
-			reinterpret_cast<const uint8_t*>(mMaterials.data())
+			reinterpret_cast<const uint8_t*>(mMaterials.data()),
+			false
 		});
 		return mHandles;
 	}
