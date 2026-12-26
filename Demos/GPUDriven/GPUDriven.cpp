@@ -21,12 +21,14 @@
 #include "ECS/Component/RenderingComponent/OpaqueComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
-#include "ECS/Component/RenderingComponent/PhongRenderComponent.hpp"
+#include "ECS/Component/RenderingComponent/ForwardPBRRenderComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
 
-#include "Renderer/RenderingSystems/PhongRenderer.hpp"
+#include "Renderer/RenderingSystems/Blitter.hpp"
+#include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
+#include "Renderer/RenderingSystems/TonemapRenderer.hpp"
 #include "GLBackend/Framebuffer.hpp"
 #include "Renderer/RenderingSystems/RenderPass.hpp"
 
@@ -35,6 +37,7 @@
 
 #include "Util/HashedString.hpp"
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <memory>
@@ -67,7 +70,7 @@ namespace GPUDriven {
 					builder.attachComponent<SpatialComponent>(node.mSpatial)
 						.attachComponent<MeshComponent>(node.mMeshHandle)
 						.attachComponent<BoundingBoxComponent>(node.mMin, node.mMax)
-						.attachComponent<PhongRenderComponent>()
+						.attachComponent<ForwardPBRRenderComponent>()
 						.attachComponent<MaterialComponent>(node.mMaterial);
 					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::AlphaTest) {
 						builder.attachComponent<AlphaTestComponent>();
@@ -137,7 +140,8 @@ namespace GPUDriven {
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Light")
 				.attachComponent<SpatialComponent>(spatial)
-				.attachComponent<LightComponent>(glm::vec3(1.f), 1.f)
+				// PBR's diffuse divides by pi, so this keeps lit surfaces as bright as Phong had them
+				.attachComponent<LightComponent>(glm::vec3(1.f), glm::pi<float>())
 				.attachComponent<MainLightComponent>()
 				.attachComponent<DirectionalLightComponent>()
 			));
@@ -153,18 +157,31 @@ namespace GPUDriven {
 
 	void Demo::render(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const ECS& ecs, const TextureHandle& outputColor, const TextureHandle& outputDepth) {
 		const auto [cameraEntity, _, cameraSpatial] = *ecs.getSingleView<MainCameraComponent, SpatialComponent>();
+		auto viewport = std::get<1>(*ecs.cGetComponent<ViewportDetailsComponent>());
 
-		auto outputTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(
-			"Output Target",
+		// Linear HDR, which tonemap converts to sRGB for the output
+		TextureHandle sceneColor = resourceManagers.mTextureManager.asyncLoad("Scene Color",
+			TextureBuilder{}
+			.setFormat(TextureFormat{ types::texture::Target::Texture2D, types::InternalFormats::RGBA16_F })
+			.setDimension(glm::u16vec3(viewport.mSize.x, viewport.mSize.y, 0))
+		);
+		if (resourceManagers.mTextureManager.isValid(sceneColor)) {
+			const Texture& sceneColorTexture = resourceManagers.mTextureManager.resolve(sceneColor);
+			if (sceneColorTexture.mWidth != viewport.mSize.x || sceneColorTexture.mHeight != viewport.mSize.y) {
+				resourceManagers.mTextureManager.discard(sceneColor);
+				return;
+			}
+		}
+
+		auto sceneTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(
+			"Scene Target",
 			FramebufferExternalAttachments{
-				FramebufferAttachment{outputColor},
+				FramebufferAttachment{sceneColor},
 				FramebufferAttachment{outputDepth},
 			},
 			resourceManagers.mTextureManager
 		);
-		renderPasses.clear(outputTargetHandle, types::framebuffer::AttachmentBit::Color | types::framebuffer::AttachmentBit::Depth, glm::vec4(0.f, 0.f, 0.f, 1.f));
-
-		auto viewport = std::get<1>(*ecs.cGetComponent<ViewportDetailsComponent>());
+		renderPasses.clear(sceneTargetHandle, types::framebuffer::AttachmentBit::Color | types::framebuffer::AttachmentBit::Depth, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Scene Target");
 
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
 		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
@@ -177,13 +194,23 @@ namespace GPUDriven {
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
 			const GPUDrawCommandHandles drawCommands = buildCommands(renderPasses, resourceManagers, scene.mMeshes, scene.mObjects, params.mFreezeCulling ? params.mFrozenCullPV : PV, "Camera");
 			// DEFERRED - 6g: drawObjects<TransparentComponent>, which needs blending and back to front commands
-			drawObjects<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
-			drawObjects<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<OpaqueComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
-			drawPhong<OpaqueComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
-			drawPhong<AlphaTestComponent>(renderPasses, outputTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<OpaqueComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 		}
+
+		auto outputTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(
+			"Output Target",
+			FramebufferExternalAttachments{
+				FramebufferAttachment{outputColor},
+			},
+			resourceManagers.mTextureManager
+		);
+		renderPasses.clear(outputTargetHandle, types::framebuffer::AttachmentBit::Color, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Output");
+		blit(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, sceneColor), "Blit Tonemapped");
 	}
 
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {

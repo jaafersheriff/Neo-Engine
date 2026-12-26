@@ -31,7 +31,7 @@ void main() {
 	fragNor = N * vertNor;
 	fragTex = vertTex;
 #ifdef TANGENTS
-	fragTan = vertTan;
+	fragTan = vec4(mat3(M) * vertTan.xyz, vertTan.w); // Tangents follow M, unlike normals
 #endif
 	gl_Position = P * V * fragPos;
 

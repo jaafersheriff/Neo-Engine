@@ -122,7 +122,7 @@ void main() {
 
 	float ao = 1.f;
 #ifdef OCCLUSION_MAP
-	float ao = 1.0 + occlusionStrength * (texture(occlusionMap, fragTex).r - 1.0);
+	ao = 1.0 + occlusionStrength * (texture(occlusionMap, fragTex).r - 1.0);
 #endif
 
 	PBRMaterial pbrMaterial;
