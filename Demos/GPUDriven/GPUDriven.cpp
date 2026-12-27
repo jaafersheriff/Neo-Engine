@@ -29,6 +29,7 @@
 #include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
 #include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
+#include "ECS/Component/RenderingComponent/TransparentComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
@@ -63,11 +64,6 @@ namespace GPUDriven {
 		void _loadBistro(ECS& ecs, ResourceManagers& resourceManagers, MeshTable& meshes) {
 			Loader::loadGltfScene(ecs, resourceManagers, "Bistro/bistro_metalrough.gltf", glm::mat4(1.f),
 				[&meshes](ECS& ecs, const GLTFImporter::MeshNode& node) {
-					// DEFERRED - 6g: transparent objects
-					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::Transparent) {
-						return;
-					}
-
 					// The sphere around the box. Looser than one fitted to the vertices, but glTF gives us the box for free
 					const glm::vec4 bounds((node.mMin + node.mMax) / 2.f, glm::distance(node.mMin, node.mMax) / 2.f);
 					meshes.add(node.mMeshHandle, node.mMeshDetails, bounds);
@@ -80,13 +76,21 @@ namespace GPUDriven {
 						.attachComponent<MeshComponent>(node.mMeshHandle)
 						.attachComponent<BoundingBoxComponent>(node.mMin, node.mMax)
 						.attachComponent<ForwardPBRRenderComponent>()
-						.attachComponent<ShadowCasterRenderComponent>() // Only drawCSMShadows looks. drawObjectShadows draws every object
 						.attachComponent<MaterialComponent>(node.mMaterial);
-					if (node.mAlphaMode == GLTFImporter::MeshNode::AlphaMode::AlphaTest) {
+					// Transparent objects cast no shadows in either mode
+					// Only drawCSMShadows looks at ShadowCasterRenderComponent. drawObjectShadows draws the opaque and alpha test buckets
+					switch (node.mAlphaMode) {
+					case GLTFImporter::MeshNode::AlphaMode::Transparent:
+						builder.attachComponent<TransparentComponent>();
+						break;
+					case GLTFImporter::MeshNode::AlphaMode::AlphaTest:
 						builder.attachComponent<AlphaTestComponent>();
-					}
-					else {
+						builder.attachComponent<ShadowCasterRenderComponent>();
+						break;
+					default:
 						builder.attachComponent<OpaqueComponent>();
+						builder.attachComponent<ShadowCasterRenderComponent>();
+						break;
 					}
 					if (node.mDoubleSided) {
 						builder.attachComponent<DoubleSidedComponent>();
@@ -108,6 +112,8 @@ namespace GPUDriven {
 			drawLayout.add<OpaqueComponent, DoubleSidedComponent>();
 			drawLayout.add<AlphaTestComponent, SingleSidedComponent>();
 			drawLayout.add<AlphaTestComponent, DoubleSidedComponent>();
+			drawLayout.add<TransparentComponent, SingleSidedComponent>();
+			drawLayout.add<TransparentComponent, DoubleSidedComponent>();
 			extractObjects(ecs, resourceManagers, scene, drawLayout);
 			if (scene.mObjects.size() == 0) {
 				NEO_LOG_W("No objects to draw");
@@ -228,12 +234,16 @@ namespace GPUDriven {
 			// TODO - move PV extraction to buildCommands once freeze debugging is gone
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
 			const GPUDrawCommandHandles drawCommands = buildCommands(renderPasses, resourceManagers, scene.mMeshes, scene.mObjects, params.mFreezeCulling ? params.mFrozenCullPV : PV, "Camera");
-			// DEFERRED - 6g: drawObjects<TransparentComponent>, which needs blending and back to front commands
 			// TODO - one drawObjects call per pass component, once drawObjects handles DoubleSidedComponent and SingleSidedComponent internally
 			drawObjects<OpaqueComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			// DEFERRED - 6g-4: the transparent buckets draw in atomicAdd order, which changes every frame. sortTransparent will order them far to near by the view depth of each bounding sphere's center
+			// TODO - view depth flips the order of decals layered on one surface as the camera moves. A sort priority per object, compared before depth, would keep the authored layering
+			// glTF has no such field, so the priority needs a source first, such as a value on TransparentComponent set by the loader or the scene
+			drawObjects<TransparentComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
 			// TODO - one call per pass component, once neo::drawCSMShadows and neo::drawForwardPBR handle DoubleSidedComponent and SingleSidedComponent internally
@@ -245,6 +255,8 @@ namespace GPUDriven {
 			drawForwardPBR<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 			drawForwardPBR<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 			drawForwardPBR<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<TransparentComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+			drawForwardPBR<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 		}
 
 		auto outputTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(

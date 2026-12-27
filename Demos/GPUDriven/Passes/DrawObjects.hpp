@@ -11,6 +11,7 @@
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
 #include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
+#include "ECS/Component/RenderingComponent/TransparentComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "GLBackend/ResolvedShaderInstance.hpp"
@@ -37,9 +38,17 @@ namespace GPUDriven {
 		}
 
 		constexpr bool doubleSided = (std::is_same_v<neo::DoubleSidedComponent, CompTs> || ...);
+		constexpr bool transparent = (std::is_same_v<neo::TransparentComponent, CompTs> || ...);
 		RenderState renderState; // Same as neo::drawForwardPBR
 		if constexpr (doubleSided) {
 			renderState.mCullFace = std::nullopt;
+		}
+		if constexpr (transparent) {
+			renderState.mBlendState = BlendState{
+				BlendEquation::Add,
+				BlendFuncSrc::Alpha,
+				BlendFuncDst::OneMinusSrcAlpha
+			};
 		}
 
 		renderPasses.renderPass(outputTargetHandle, viewport, renderState, [cameraEntity, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS& ecs) {
@@ -74,6 +83,10 @@ namespace GPUDriven {
 			MakeDefine(DOUBLE_SIDED);
 			if constexpr (doubleSided) {
 				passDefines.set(DOUBLE_SIDED);
+			}
+			MakeDefine(TRANSPARENT);
+			if constexpr (transparent) {
+				passDefines.set(TRANSPARENT);
 			}
 			MakeDefine(ENABLE_SHADOWS);
 			if (csmShadowInfo.mValidCSMShadows) {

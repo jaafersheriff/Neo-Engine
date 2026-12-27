@@ -47,6 +47,9 @@ void main() {
 #ifdef ALPHA_TEST
 	alphaDiscard(albedo.a);
 #endif
+#ifdef TRANSPARENT
+	alphaDiscard(albedo.a, 0.1); // Same cutoff as forwardpbr.frag
+#endif
 
 	float metalness = material.metalness;
 	float roughness = material.roughness;
@@ -106,4 +109,7 @@ void main() {
 		+ calculateIndirectDiffuse(pbrMaterial.albedo, pbrMaterial.metalness, pbrLight.radiance, 0.003)
 		+ emissive;
 	color.a = 1.0;
+#ifdef TRANSPARENT
+	color.a = albedo.a;
+#endif
 }
