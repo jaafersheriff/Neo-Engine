@@ -62,6 +62,10 @@ void main() {
 	}
 
 	vec3 N = normalize(fragNor);
+#ifdef DOUBLE_SIDED
+	// Same flip as forwardpbr.frag. glTF lights back faces with the flipped normal
+	N = gl_FrontFacing ? N : -N;
+#endif
 	if (material.normalTexture != NO_TEXTURE) {
 		vec3 texNormal = texture(sampler2D(textures[material.normalTexture]), fragTex).rgb;
 		// A mesh without tangents has zeroes for every vertex. forwardpbr.frag picks the same way, through TANGENTS

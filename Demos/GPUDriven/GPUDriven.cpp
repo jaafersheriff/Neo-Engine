@@ -101,9 +101,13 @@ namespace GPUDriven {
 		// The tables' buffers never evict, so _discardScene is what frees them
 		void _createScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
 			// One bucket per multi-draw in Demo::render. drawObjects and drawObjectShadows find theirs with the same component list
+			// TODO - the caller shouldn't declare a bucket per side. Once drawObjects and _drawCascadePass split by DoubleSidedComponent and SingleSidedComponent internally,
+			// the side buckets should come from the same place, so a DrawLayout only names Opaque, AlphaTest, Transparent, etc
 			DrawLayout drawLayout;
-			drawLayout.add<OpaqueComponent>();
-			drawLayout.add<AlphaTestComponent>();
+			drawLayout.add<OpaqueComponent, SingleSidedComponent>();
+			drawLayout.add<OpaqueComponent, DoubleSidedComponent>();
+			drawLayout.add<AlphaTestComponent, SingleSidedComponent>();
+			drawLayout.add<AlphaTestComponent, DoubleSidedComponent>();
 			extractObjects(ecs, resourceManagers, scene, drawLayout);
 			if (scene.mObjects.size() == 0) {
 				NEO_LOG_W("No objects to draw");
@@ -225,10 +229,14 @@ namespace GPUDriven {
 			const glm::mat4 PV = ecs.cGetComponent<CameraComponent>(cameraEntity)->getProj() * cameraSpatial.getView();
 			const GPUDrawCommandHandles drawCommands = buildCommands(renderPasses, resourceManagers, scene.mMeshes, scene.mObjects, params.mFreezeCulling ? params.mFrozenCullPV : PV, "Camera");
 			// DEFERRED - 6g: drawObjects<TransparentComponent>, which needs blending and back to front commands
-			drawObjects<OpaqueComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
-			drawObjects<AlphaTestComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			// TODO - one drawObjects call per pass component, once drawObjects handles DoubleSidedComponent and SingleSidedComponent internally
+			drawObjects<OpaqueComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
+			drawObjects<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
 		else {
+			// TODO - one call per pass component, once neo::drawCSMShadows and neo::drawForwardPBR handle DoubleSidedComponent and SingleSidedComponent internally
 			drawCSMShadows<OpaqueComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity, true);
 			drawCSMShadows<OpaqueComponent, DoubleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
 			drawCSMShadows<AlphaTestComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);

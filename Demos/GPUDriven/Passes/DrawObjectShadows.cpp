@@ -5,8 +5,10 @@
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/CameraComponent/CSMCameraComponent.hpp"
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
+#include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/OpaqueComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
+#include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include "GLBackend/ResolvedShaderInstance.hpp"
@@ -28,6 +30,8 @@ namespace GPUDriven {
 
 	namespace {
 		// One multi-draw of the depth of every object in the DrawLayout bucket declared with CompTs that drawCommands kept
+		// TODO - _drawCascadePass should handle DoubleSidedComponent and SingleSidedComponent internally, with one render pass per cull state
+		// _drawCascade would then only name the pass component, same as the TODO on neo::drawCSMShadows
 		template<typename... CompTs>
 		void _drawCascadePass(RenderPasses& renderPasses, const FramebufferHandle& cascadeTargetHandle, const glm::uvec2 viewport, const glm::mat4& P, const glm::mat4& V, const GPUSceneHandles& scene, const GPUDrawCommandHandles& drawCommands) {
 			const std::optional<uint32_t> bucketIndex = scene.mObjects.mLayout.find<CompTs...>();
@@ -36,9 +40,12 @@ namespace GPUDriven {
 				return;
 			}
 
-			RenderState cullFront; // Same as neo::drawCSMShadows
-			cullFront.mCullFace = CullFace::Front;
-			renderPasses.renderPass(cascadeTargetHandle, viewport, cullFront, [P, V, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS&) {
+			RenderState renderState; // Same as neo::drawCSMShadows
+			renderState.mCullFace = CullFace::Front;
+			if constexpr ((std::is_same_v<DoubleSidedComponent, CompTs> || ...)) {
+				renderState.mCullFace = std::nullopt;
+			}
+			renderPasses.renderPass(cascadeTargetHandle, viewport, renderState, [P, V, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS&) {
 				TRACY_GPUN("Draw Object Shadows");
 				const auto& [meshes, textures, materials, objects] = scene;
 
@@ -112,8 +119,10 @@ namespace GPUDriven {
 			renderPasses.clear(cascadeTargetHandle, types::framebuffer::AttachmentBit::Depth, glm::uvec4(0), "Clear Cascade"); // Same clear as neo::drawCSMShadows
 
 			const glm::uvec2 viewport(shadowMapSize.x >> lod, shadowMapSize.y >> lod);
-			_drawCascadePass<OpaqueComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
-			_drawCascadePass<AlphaTestComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
+			_drawCascadePass<OpaqueComponent, SingleSidedComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
+			_drawCascadePass<OpaqueComponent, DoubleSidedComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
+			_drawCascadePass<AlphaTestComponent, SingleSidedComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
+			_drawCascadePass<AlphaTestComponent, DoubleSidedComponent>(renderPasses, cascadeTargetHandle, viewport, P, V, scene, drawCommands);
 		}
 	}
 

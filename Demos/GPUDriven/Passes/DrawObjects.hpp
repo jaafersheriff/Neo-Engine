@@ -9,6 +9,7 @@
 #include "ECS/Component/LightComponent/LightComponent.hpp"
 #include "ECS/Component/LightComponent/MainLightComponent.hpp"
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
+#include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
@@ -23,6 +24,8 @@
 namespace GPUDriven {
 
 	// One multi-draw of every visible object in the DrawLayout bucket declared with CompTs. drawCommands must be the camera view's
+	// TODO - drawObjects should handle DoubleSidedComponent and SingleSidedComponent internally, with one render pass per cull state
+	// Callers would then only name the pass component (drawObjects<OpaqueComponent>), same as the TODO on neo::drawForwardPBR
 	template<typename... CompTs>
 	void drawObjects(neo::RenderPasses& renderPasses, const neo::FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const neo::ECS::Entity cameraEntity, const GPUSceneHandles& scene, const GPUDrawCommandHandles& drawCommands) {
 		using namespace neo;
@@ -33,7 +36,13 @@ namespace GPUDriven {
 			return;
 		}
 
-		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS& ecs) {
+		constexpr bool doubleSided = (std::is_same_v<neo::DoubleSidedComponent, CompTs> || ...);
+		RenderState renderState; // Same as neo::drawForwardPBR
+		if constexpr (doubleSided) {
+			renderState.mCullFace = std::nullopt;
+		}
+
+		renderPasses.renderPass(outputTargetHandle, viewport, renderState, [cameraEntity, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
 			const auto& [meshes, textures, materials, objects] = scene;
 
@@ -61,6 +70,10 @@ namespace GPUDriven {
 			MakeDefine(ALPHA_TEST);
 			if constexpr ((std::is_same_v<AlphaTestComponent, CompTs> || ...)) {
 				passDefines.set(ALPHA_TEST);
+			}
+			MakeDefine(DOUBLE_SIDED);
+			if constexpr (doubleSided) {
+				passDefines.set(DOUBLE_SIDED);
 			}
 			MakeDefine(ENABLE_SHADOWS);
 			if (csmShadowInfo.mValidCSMShadows) {
