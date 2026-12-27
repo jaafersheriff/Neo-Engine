@@ -1,6 +1,5 @@
 #include "ExtractObjects.hpp"
 #include "ObjectSlotComponent.hpp"
-#include "PassTypes.hpp"
 
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
@@ -16,11 +15,18 @@ namespace GPUDriven {
 	// 1. doesn't require iterating over each object
 	// 2. can react to new/discarded entities
 	// Probably works with whatever replaces CollectObjectUpdatesSystem
-	void extractObjects(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
+	void extractObjects(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene, const DrawLayout& drawLayout) {
+		scene.mDrawLayout = drawLayout;
+		uint32_t numUnmatched = 0;
 		for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
 			const std::optional<uint32_t> meshIndex = scene.mMeshTable.find(meshComponent.mMeshHandle);
-			const std::optional<uint32_t> passIndex = PassTypes::findIndex(ecs, entity);
-			if (!meshIndex || !passIndex) {
+			if (!meshIndex) {
+				continue;
+			}
+			const std::optional<uint32_t> bucketIndex = drawLayout.match(ecs, entity);
+			if (!bucketIndex) {
+				// TODO - maybe we reserve one bucket at the tail for any object that has no representative bucket or matches multiple buckets
+				numUnmatched++;
 				continue;
 			}
 
@@ -42,10 +48,13 @@ namespace GPUDriven {
 					spatial.getModelMatrix(), 
 					*meshIndex, 
 					materialIndex, 
-					*passIndex 
+					*bucketIndex
 				}
 			);
 			ecs.addComponent<ObjectSlotComponent>(entity, slot);
+		}
+		if (numUnmatched > 0) {
+			NEO_LOG_W("%u objects match no DrawLayout bucket, or more than one. They won't be drawn", numUnmatched);
 		}
 	}
 }

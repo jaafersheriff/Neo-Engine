@@ -8,14 +8,18 @@ using namespace neo;
 namespace GPUDriven {
 
 	uint32_t ObjectTable::add(const ObjectData& object) {
+		NEO_ASSERT(object.mBucketIndex < kMaxBuckets, "Bucket index out of range");
 		mObjects.push_back(object);
-		mCountPerPass[object.mPassIndex]++;
+		mCountPerBucket[object.mBucketIndex]++;
 		return static_cast<uint32_t>(mObjects.size() - 1);
 	}
 
-	const GPUObjectsHandles& ObjectTable::upload(const ResourceManagers& resourceManagers) {
+	const GPUObjectsHandles& ObjectTable::upload(const ResourceManagers& resourceManagers, const DrawLayout& drawLayout) {
 		mHandles.mNumObjects = size();
-		mHandles.mCountPerPass = mCountPerPass;
+		mHandles.mLayout = drawLayout.layOut(mCountPerBucket);
+		for (ObjectData& object : mObjects) {
+			object.mCommandStart = mHandles.mLayout.mRanges[object.mBucketIndex].mStartIndex;
+		}
 		mHandles.mObjectsHandle = resourceManagers.mShaderBufferManager.asyncLoad(HashedString("Objects"), ShaderBufferLoadDetails{
 			static_cast<uint32_t>(mObjects.size() * sizeof(ObjectData)),
 			reinterpret_cast<const uint8_t*>(mObjects.data()),
@@ -37,6 +41,6 @@ namespace GPUDriven {
 		resourceManagers.mShaderBufferManager.discard(mHandles.mUpdatesHandle);
 		mHandles = {};
 		mObjects.clear();
-		mCountPerPass = {};
+		mCountPerBucket = {};
 	}
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ObjectData.hpp"
-#include "PassTypes.hpp"
+#include "DrawLayout.hpp"
 
 #include "ResourceManager/ResourceManagers.hpp"
 
@@ -14,7 +14,7 @@ namespace GPUDriven {
 	struct GPUObjectsHandles {
 		neo::ShaderBufferHandle mObjectsHandle; // ObjectData per object, indexed by ObjectSlotComponent::mSlot
 		uint32_t mNumObjects = 0;
-		PassTypes::PerPass<uint32_t> mCountPerPass = {};
+		CommandLayout mLayout; // Where each bucket's commands go, in every view
 
 		neo::ShaderBufferHandle mUpdatesHandle; // ObjectUpdate per object that moved this frame. Room for every object
 		uint32_t mNumUpdates = 0; // Changes every frame, so CollectObjectUpdatesSystem sets it on the GPUSceneComponent
@@ -31,16 +31,14 @@ namespace GPUDriven {
 
 		[[nodiscard]] uint32_t size() const { return static_cast<uint32_t>(mObjects.size()); }
 
-		[[nodiscard]] const PassTypes::PerPass<uint32_t>& countPerPass() const { return mCountPerPass; }
-
-		// Can't be empty
-		const GPUObjectsHandles& upload(const neo::ResourceManagers& resourceManagers);
+		// Can't be empty. drawLayout must be the one the objects' bucket indices came from
+		const GPUObjectsHandles& upload(const neo::ResourceManagers& resourceManagers, const DrawLayout& drawLayout);
 
 		void discard(const neo::ResourceManagers& resourceManagers);
 
 	private:
 		std::vector<ObjectData> mObjects;
-		PassTypes::PerPass<uint32_t> mCountPerPass = {};
+		PerBucket<uint32_t> mCountPerBucket = {};
 		GPUObjectsHandles mHandles;
 	};
 }

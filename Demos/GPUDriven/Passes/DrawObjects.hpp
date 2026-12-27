@@ -3,12 +3,12 @@
 #include "DrawCommands.hpp"
 #include "MultiDraw.hpp"
 #include "GPUDriven/Scene/GPUScene.hpp"
-#include "GPUDriven/Scene/PassTypes.hpp"
 
 #include "ECS/ECS.hpp"
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
 #include "ECS/Component/LightComponent/MainLightComponent.hpp"
+#include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
@@ -22,17 +22,18 @@
 
 namespace GPUDriven {
 
-	// One multi-draw of every visible object with PassComponentT. drawCommands must be the camera view's
-	template<typename PassComponentT>
+	// One multi-draw of every visible object in the DrawLayout bucket declared with CompTs. drawCommands must be the camera view's
+	template<typename... CompTs>
 	void drawObjects(neo::RenderPasses& renderPasses, const neo::FramebufferHandle& outputTargetHandle, const glm::uvec2 viewport, const neo::ECS::Entity cameraEntity, const GPUSceneHandles& scene, const GPUDrawCommandHandles& drawCommands) {
 		using namespace neo;
 
-		static constexpr uint32_t passIndex = PassTypes::indexOf<PassComponentT>();
-		if (drawCommands.mRanges[passIndex].mCapacity == 0) {
+		const std::optional<uint32_t> bucketIndex = scene.mObjects.mLayout.find<CompTs...>();
+		NEO_ASSERT(bucketIndex, "No DrawLayout bucket was declared with these components");
+		if (!bucketIndex || scene.mObjects.mLayout.mRanges[*bucketIndex].mCapacity == 0) {
 			return;
 		}
 
-		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity, scene, drawCommands](const ResourceManagers& resourceManagers, const ECS& ecs) {
+		renderPasses.renderPass(outputTargetHandle, viewport, RenderState{}, [cameraEntity, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS& ecs) {
 			TRACY_GPUN("Draw Objects");
 			const auto& [meshes, textures, materials, objects] = scene;
 
@@ -58,7 +59,7 @@ namespace GPUDriven {
 			// Only alpha tested objects compile object.frag with ALPHA_TEST, because discard keeps the GPU from writing depth before it shades
 			ShaderDefines passDefines;
 			MakeDefine(ALPHA_TEST);
-			if constexpr (std::is_same_v<PassComponentT, AlphaTestComponent>) {
+			if constexpr ((std::is_same_v<AlphaTestComponent, CompTs> || ...)) {
 				passDefines.set(ALPHA_TEST);
 			}
 			MakeDefine(ENABLE_SHADOWS);
@@ -95,8 +96,8 @@ namespace GPUDriven {
 				resourceManagers.mMeshManager.resolve(meshes.mMeshHandle),
 				resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands),
 				resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCounts),
-				drawCommands.mRanges[passIndex],
-				passIndex
+				scene.mObjects.mLayout.mRanges[bucketIndex],
+				bucketIndex
 			);
 		}, "Draw Objects");
 	}

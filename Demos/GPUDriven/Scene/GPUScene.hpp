@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DrawLayout.hpp"
 #include "ObjectTable.hpp"
 
 #include "GPUDriven/Assets/MaterialTable.hpp"
@@ -24,6 +25,7 @@ namespace GPUDriven {
 		TextureTable mTextureTable;
 		MaterialTable mMaterialTable;
 		ObjectTable mObjects;
+		DrawLayout mDrawLayout; // The buckets mObjects was sorted into. Set by extractObjects
 
 		// Needs at least one object
 		[[nodiscard]] GPUSceneHandles upload(const neo::ResourceManagers& resourceManagers);

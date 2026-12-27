@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPUDriven/Scene/PassTypes.hpp"
+#include "GPUDriven/Scene/DrawLayout.hpp"
 
 #include "ResourceManager/ResourceManagers.hpp"
 
@@ -19,16 +19,9 @@ namespace GPUDriven {
 	};
 	static_assert(sizeof(DrawCommand) == 20, "Must match the layout OpenGL reads");
 
-	// The part of the command buffer that belongs to one pass
-	struct CommandRange {
-		uint32_t mStartIndex = 0; // Index of the range's first DrawCommand in GPUDrawCommandHandles::mCommands
-		uint32_t mCapacity = 0; // In DrawCommands. Room for every object in the pass
-	};
-
 	// One view's draw commands, for one frame. Written by buildCommands and read by drawObjects, both on the GPU
 	struct GPUDrawCommandHandles {
-		neo::ShaderBufferHandle mCommands; // DrawCommand per visible object, packed at the start of its pass's range
-		neo::ShaderBufferHandle mDrawCounts; // One uint per pass, how many commands buildCommands wrote to its range
-		PassTypes::PerPass<CommandRange> mRanges;
+		neo::ShaderBufferHandle mCommands; // DrawCommand per visible object, packed at the start of its bucket's range in CommandLayout
+		neo::ShaderBufferHandle mDrawCounts; // One uint per bucket, how many commands buildCommands wrote to its range
 	};
 }

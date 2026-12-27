@@ -9,7 +9,7 @@ namespace GPUDriven {
 		handles.mMeshes = mMeshTable.upload(resourceManagers);
 		handles.mTextures = mTextureTable.upload(resourceManagers);
 		handles.mMaterials = mMaterialTable.upload(resourceManagers);
-		handles.mObjects = mObjects.upload(resourceManagers);
+		handles.mObjects = mObjects.upload(resourceManagers, mDrawLayout);
 		return handles;
 	}
 
@@ -18,5 +18,6 @@ namespace GPUDriven {
 		mTextureTable.discard(resourceManagers);
 		mMaterialTable.discard(resourceManagers);
 		mObjects.discard(resourceManagers);
+		mDrawLayout = {};
 	}
 }

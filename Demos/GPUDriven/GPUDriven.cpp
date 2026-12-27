@@ -100,7 +100,11 @@ namespace GPUDriven {
 
 		// The tables' buffers never evict, so _discardScene is what frees them
 		void _createScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
-			extractObjects(ecs, resourceManagers, scene);
+			// One bucket per multi-draw in Demo::render. drawObjects and drawObjectShadows find theirs with the same component list
+			DrawLayout drawLayout;
+			drawLayout.add<OpaqueComponent>();
+			drawLayout.add<AlphaTestComponent>();
+			extractObjects(ecs, resourceManagers, scene, drawLayout);
 			if (scene.mObjects.size() == 0) {
 				NEO_LOG_W("No objects to draw");
 				return;

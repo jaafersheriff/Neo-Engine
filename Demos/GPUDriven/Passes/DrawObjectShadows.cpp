@@ -1,7 +1,6 @@
 #include "DrawObjectShadows.hpp"
 #include "BuildCommands.hpp"
 #include "MultiDraw.hpp"
-#include "GPUDriven/Scene/PassTypes.hpp"
 
 #include "ECS/Component/CameraComponent/CameraComponent.hpp"
 #include "ECS/Component/CameraComponent/CSMCameraComponent.hpp"
@@ -28,17 +27,18 @@ using namespace neo;
 namespace GPUDriven {
 
 	namespace {
-		// One multi-draw of the depth of every object with PassComponentT that drawCommands kept
-		template<typename PassComponentT>
+		// One multi-draw of the depth of every object in the DrawLayout bucket declared with CompTs that drawCommands kept
+		template<typename... CompTs>
 		void _drawCascadePass(RenderPasses& renderPasses, const FramebufferHandle& cascadeTargetHandle, const glm::uvec2 viewport, const glm::mat4& P, const glm::mat4& V, const GPUSceneHandles& scene, const GPUDrawCommandHandles& drawCommands) {
-			static constexpr uint32_t passIndex = PassTypes::indexOf<PassComponentT>();
-			if (drawCommands.mRanges[passIndex].mCapacity == 0) {
+			const std::optional<uint32_t> bucketIndex = scene.mObjects.mLayout.find<CompTs...>();
+			NEO_ASSERT(bucketIndex, "No DrawLayout bucket was declared with these components");
+			if (!bucketIndex || scene.mObjects.mLayout.mRanges[*bucketIndex].mCapacity == 0) {
 				return;
 			}
 
 			RenderState cullFront; // Same as neo::drawCSMShadows
 			cullFront.mCullFace = CullFace::Front;
-			renderPasses.renderPass(cascadeTargetHandle, viewport, cullFront, [P, V, scene, drawCommands](const ResourceManagers& resourceManagers, const ECS&) {
+			renderPasses.renderPass(cascadeTargetHandle, viewport, cullFront, [P, V, scene, drawCommands, bucketIndex = *bucketIndex](const ResourceManagers& resourceManagers, const ECS&) {
 				TRACY_GPUN("Draw Object Shadows");
 				const auto& [meshes, textures, materials, objects] = scene;
 
@@ -57,7 +57,7 @@ namespace GPUDriven {
 					return;
 				}
 
-				constexpr bool alphaTest = std::is_same_v<PassComponentT, AlphaTestComponent>;
+				constexpr bool alphaTest = (std::is_same_v<AlphaTestComponent, CompTs> || ...);
 				ShaderDefines passDefines;
 				MakeDefine(ALPHA_TEST);
 				if constexpr (alphaTest) {
@@ -80,8 +80,8 @@ namespace GPUDriven {
 					resourceManagers.mMeshManager.resolve(meshes.mMeshHandle),
 					resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands),
 					resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCounts),
-					drawCommands.mRanges[passIndex],
-					passIndex
+					scene.mObjects.mLayout.mRanges[bucketIndex],
+					bucketIndex
 				);
 			}, "Draw Object Shadows");
 		}

@@ -23,23 +23,20 @@ namespace GPUDriven {
 	}
 
 	GPUDrawCommandHandles buildCommands(RenderPasses& renderPasses, const ResourceManagers& resourceManagers, const GPUMeshHandles& meshes, const GPUObjectsHandles& objects, const glm::mat4& cullPV, const char* viewName) {
-		// The ranges sit back to back, with room for the worst case, where every object is visible
+		// Room for the worst case, where every object is visible
 		GPUDrawCommandHandles drawCommands;
-		uint32_t maxCommands = 0;
-		for (uint32_t i = 0; i < PassTypes::kCount; i++) {
-			drawCommands.mRanges[i] = CommandRange{ maxCommands, objects.mCountPerPass[i] };
-			maxCommands += objects.mCountPerPass[i];
-		}
-		if (maxCommands == 0) {
+		const uint32_t numCommands = objects.mLayout.mNumCommands;
+		const uint32_t numBuckets = objects.mLayout.mNumBuckets;
+		if (numCommands == 0) {
 			return drawCommands; // ShaderBufferLoader can't make an empty buffer
 		}
 
-		// The size is in the name, so a bigger scene never gets back a smaller buffer. Both start as zeroes, which mDrawCounts needs
-		const std::string prefix = std::string(viewName) + " " + std::to_string(maxCommands);
-		drawCommands.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Commands").c_str()), ShaderBufferLoadDetails{ maxCommands * static_cast<uint32_t>(sizeof(DrawCommand)) });
-		drawCommands.mDrawCounts = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Counts").c_str()), ShaderBufferLoadDetails{ PassTypes::kCount * static_cast<uint32_t>(sizeof(uint32_t)) });
+		// The sizes are in the name, so a bigger scene never gets back a smaller buffer. Both start as zeroes, which mDrawCounts needs
+		const std::string prefix = std::string(viewName) + " " + std::to_string(numCommands) + " " + std::to_string(numBuckets);
+		drawCommands.mCommands = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Commands").c_str()), ShaderBufferLoadDetails{ numCommands * static_cast<uint32_t>(sizeof(DrawCommand)) });
+		drawCommands.mDrawCounts = resourceManagers.mShaderBufferManager.asyncLoad(HashedString((prefix + " Draw Counts").c_str()), ShaderBufferLoadDetails{ numBuckets * static_cast<uint32_t>(sizeof(uint32_t)) });
 
-		renderPasses.computePass([meshes, objects, drawCommands, cullPV](const ResourceManagers& resourceManagers, const ECS&) {
+		renderPasses.computePass([meshes, objects, drawCommands, cullPV, numBuckets](const ResourceManagers& resourceManagers, const ECS&) {
 			TRACY_GPUN("Build Commands");
 			auto shaderHandle = resourceManagers.mShaderManager.asyncLoad("Build Commands Shader", ShaderBuilder{}
 				.setStage(types::shader::Stage::Compute, "gpudriven/buildCommands.compute")
@@ -66,9 +63,6 @@ namespace GPUDriven {
 
 			shader.bindUniform("numObjects", objects.mNumObjects);
 			shader.bindUniform("cullPV", cullPV);
-			// startIndex is a uvec3 with one component per pass, because bindUniform can't take an array
-			static_assert(PassTypes::kCount == 3, "Must match startIndex in buildCommands.compute");
-			shader.bindUniform("startIndex", glm::uvec3(drawCommands.mRanges[0].mStartIndex, drawCommands.mRanges[1].mStartIndex, drawCommands.mRanges[2].mStartIndex));
 
 			auto objectBarrier = shader.bindShaderBuffer("Objects", objectBuffer, types::shader::Access::Read);
 			auto meshRangeBarrier = shader.bindShaderBuffer("MeshRanges", meshRangeBuffer, types::shader::Access::Read);
@@ -82,8 +76,8 @@ namespace GPUDriven {
 			// glMemoryBarrier makes the clear wait for buildCommands.compute to finish writing mDrawCounts
 			// TEMPORARY - raw GL, because neo::ShaderBarrier has no buffer update type
 			glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-			resourceManagers.mShaderBufferManager.transact(drawCommands.mDrawCounts, [](ShaderBuffer& buffer) {
-				buffer.clear<uint32_t>(PassTypes::kCount * sizeof(uint32_t), 0u);
+			resourceManagers.mShaderBufferManager.transact(drawCommands.mDrawCounts, [numBuckets](ShaderBuffer& buffer) {
+				buffer.clear<uint32_t>(numBuckets * sizeof(uint32_t), 0u);
 			});
 			
 		}, "Build Commands");
