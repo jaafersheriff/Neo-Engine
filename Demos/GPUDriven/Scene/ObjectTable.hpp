@@ -15,6 +15,7 @@ namespace GPUDriven {
 		neo::ShaderBufferHandle mObjectsHandle; // ObjectData per object, indexed by ObjectSlotComponent::mSlot
 		uint32_t mNumObjects = 0;
 		CommandLayout mLayout; // Where each bucket's commands go, in every view
+		neo::ShaderBufferHandle mBucketStartsHandle; // uint per bucket, mLayout's range starts for buildCommands.compute. Indexed by ObjectData::mBucketIndex
 
 		neo::ShaderBufferHandle mUpdatesHandle; // ObjectUpdate per object that moved this frame. Room for every object
 		uint32_t mNumUpdates = 0; // Changes every frame, so CollectObjectUpdatesSystem sets it on the GPUSceneComponent

@@ -33,6 +33,10 @@ layout(std430, binding = 3) buffer DrawCounts {
 	uint drawCounts[]; // Commands written per bucket. BuildCommands.cpp zeroes drawCounts after every dispatch
 };
 
+layout(std430, binding = 4) readonly buffer BucketStarts {
+	uint bucketStarts[]; // Per bucket, the index in commands where its range starts. Indexed by ObjectData::bucketIndex
+};
+
 uniform uint numObjects;
 uniform mat4 cullPV; // World to clip space, for the camera that culls. Not always the one that draws
 
@@ -78,7 +82,8 @@ void main() {
 	}
 
 	// Each bucket packs its commands together at the start of its own range
-	uint slot = objects[index].commandStart + atomicAdd(drawCounts[objects[index].bucketIndex], 1u);
+	uint bucketIndex = objects[index].bucketIndex;
+	uint slot = bucketStarts[bucketIndex] + atomicAdd(drawCounts[bucketIndex], 1u);
 
 	commands[slot].indexCount = range.indexCount;
 	commands[slot].instanceCount = 1u;

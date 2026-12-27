@@ -3,6 +3,5 @@ struct ObjectData {
 	mat4 M;
 	uint meshIndex;
 	uint materialIndex;
-	uint bucketIndex; // Index into drawCounts in buildCommands.compute
-	uint commandStart; // Index into commands in buildCommands.compute where the bucket's range starts
+	uint bucketIndex; // Index into bucketStarts and drawCounts in buildCommands.compute. std430 pads the struct to 80 bytes
 };

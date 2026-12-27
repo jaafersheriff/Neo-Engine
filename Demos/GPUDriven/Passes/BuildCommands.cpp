@@ -43,6 +43,7 @@ namespace GPUDriven {
 			);
 
 			if (!resourceManagers.mShaderBufferManager.isValid(objects.mObjectsHandle)
+				|| !resourceManagers.mShaderBufferManager.isValid(objects.mBucketStartsHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(meshes.mMeshRangesHandle)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mCommands)
 				|| !resourceManagers.mShaderBufferManager.isValid(drawCommands.mDrawCounts)) {
@@ -51,6 +52,7 @@ namespace GPUDriven {
 			// Resolve these even if the shader isn't ready, because buffers that go unused for a few frames are evicted
 			const ShaderBuffer& objectBuffer = resourceManagers.mShaderBufferManager.resolve(objects.mObjectsHandle);
 			const ShaderBuffer& meshRangeBuffer = resourceManagers.mShaderBufferManager.resolve(meshes.mMeshRangesHandle);
+			const ShaderBuffer& bucketStartsBuffer = resourceManagers.mShaderBufferManager.resolve(objects.mBucketStartsHandle);
 			const ShaderBuffer& commandBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mCommands);
 			const ShaderBuffer& drawCountsBuffer = resourceManagers.mShaderBufferManager.resolve(drawCommands.mDrawCounts);
 
@@ -68,6 +70,7 @@ namespace GPUDriven {
 			auto meshRangeBarrier = shader.bindShaderBuffer("MeshRanges", meshRangeBuffer, types::shader::Access::Read);
 			auto commandBarrier = shader.bindShaderBuffer("Commands", commandBuffer, types::shader::Access::Write);
 			auto drawCountsBarrier = shader.bindShaderBuffer("DrawCounts", drawCountsBuffer, types::shader::Access::ReadWrite);
+			auto bucketStartsBarrier = shader.bindShaderBuffer("BucketStarts", bucketStartsBuffer, types::shader::Access::Read);
 
 			shader.dispatch({ (objects.mNumObjects + kGroupSize - 1) / kGroupSize, 1, 1 });
 
