@@ -15,30 +15,15 @@ namespace neo {
 		}
 	}
 
-	STBImageData::STBImageData(const char* _filePath, types::texture::BaseFormats baseFormat, types::ByteFormats byteFormat, bool flip) {
-		mFilePath = _filePath;
-		mByteFormat = byteFormat;
-		stbi_set_flip_vertically_on_load_thread(flip);
-		int _components;
-		if (byteFormat == types::ByteFormats::UnsignedByte) {
-			mData = stbi_load(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat));
-		}
-		else if (byteFormat == types::ByteFormats::UnsignedShort) {
-			mData = reinterpret_cast<uint8_t*>(stbi_load_16(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
-		}
-		else if (byteFormat == types::ByteFormats::Float) {
-			mData = reinterpret_cast<uint8_t*>(stbi_loadf(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
-		}
-		else {
-			NEO_FAIL("Invalid byte format for stbi");
-		}
-	}
-
 	STBImageData::STBImageData(const char* _filePath, types::texture::BaseFormats baseFormat, bool flip) {
 		mFilePath = _filePath;
 		stbi_set_flip_vertically_on_load_thread(flip);
 		int _components;
-		if (stbi_is_16_bit(mFilePath.c_str())) {
+		if (stbi_is_hdr(mFilePath.c_str())) {
+			mByteFormat = types::ByteFormats::Float;
+			mData = reinterpret_cast<uint8_t*>(stbi_loadf(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
+		}
+		else if (stbi_is_16_bit(mFilePath.c_str())) {
 			mByteFormat = types::ByteFormats::UnsignedShort;
 			mData = reinterpret_cast<uint8_t*>(stbi_load_16(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
 		}
@@ -53,7 +38,11 @@ namespace neo {
 		const int len = static_cast<int>(size);
 		stbi_set_flip_vertically_on_load_thread(flip);
 		int _components;
-		if (stbi_is_16_bit_from_memory(bytes, len)) {
+		if (stbi_is_hdr_from_memory(bytes, len)) {
+			mByteFormat = types::ByteFormats::Float;
+			mData = reinterpret_cast<uint8_t*>(stbi_loadf_from_memory(bytes, len, &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
+		}
+		else if (stbi_is_16_bit_from_memory(bytes, len)) {
 			mByteFormat = types::ByteFormats::UnsignedShort;
 			mData = reinterpret_cast<uint8_t*>(stbi_load_16_from_memory(bytes, len, &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
 		}

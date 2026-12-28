@@ -12,6 +12,8 @@
 #include "Loader/STBIImageData.hpp"
 #include "Util/ServiceLocator.hpp"
 
+#include <filesystem>
+
 #pragma warning(push)
 #pragma warning(disable: 4201)
 #include <glm/gtc/quaternion.hpp>
@@ -163,7 +165,7 @@ namespace {
 	using DecodedImages = std::vector<std::unique_ptr<neo::STBImageData>>;
 
 	// Reads and decodes every image wide. baseDir is the glTF's directory, which external image uris are relative to
-	DecodedImages _decodeImages(tinygltf::Model& model, const std::string& baseDir) {
+	DecodedImages _decodeImages(tinygltf::Model& model, const std::filesystem::path& baseDir) {
 		using namespace neo;
 		TRACY_ZONE();
 
@@ -187,7 +189,8 @@ namespace {
 					// External file. TINYGLTF_NO_EXTERNAL_IMAGE leaves only its uri
 					std::string filePath;
 					tinygltf::URIDecode(image.uri, &filePath, nullptr);
-					decoded[i] = std::make_unique<STBImageData>((baseDir + filePath).c_str(), types::texture::BaseFormats::RGBA, false);
+					const std::string fullPath = (baseDir / std::filesystem::u8path(filePath)).u8string();
+					decoded[i] = std::make_unique<STBImageData>(fullPath.c_str(), types::texture::BaseFormats::RGBA, false);
 				}
 				else {
 					NEO_LOG_E("Image %u has no data", i);
@@ -624,7 +627,7 @@ namespace neo {
 					NEO_FAIL("%s has required extensions", path.c_str());
 				}
 
-				const DecodedImages images = _decodeImages(model, path.substr(0, path.find_last_of("/\\") + 1));
+				const DecodedImages images = _decodeImages(model, std::filesystem::u8path(path).parent_path());
 				_processNodes(path.c_str(), model.scenes[model.defaultScene].nodes, resourceManagers, model, images, baseTransform, ecs, meshOperator, cameraOperator);
 
 				NEO_LOG_I("Successfully imported %s", path.c_str());

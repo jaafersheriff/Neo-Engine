@@ -65,8 +65,9 @@ namespace neo {
 			NEO_ASSERT(mWindow.init("", ServiceLocator<Renderer>::ref().getDetails()) == 0, "Failed initializing Window");
 
 			std::string path = Loader::ENGINE_RES_DIR + std::string("icon.png");
-			STBImageData image(path.c_str(), types::texture::BaseFormats::RGBA, types::ByteFormats::UnsignedByte, false);
-			if (image) {
+			STBImageData image(path.c_str(), types::texture::BaseFormats::RGBA, false);
+			NEO_ASSERT(!image || image.mByteFormat == types::ByteFormats::UnsignedByte, "GLFW window icons must be 8-bit");
+			if (image && image.mByteFormat == types::ByteFormats::UnsignedByte) {
 				GLFWimage icons[1];
 				icons[0].pixels = image.mData;
 				icons[0].width = image.mWidth;

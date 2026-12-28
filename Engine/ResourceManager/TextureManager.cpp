@@ -77,7 +77,7 @@ namespace neo {
 					}
 
 					bool flip = fileDetails.mFormat.mTarget != types::texture::Target::TextureCube; // This might be really dumb
-					images.push_back(std::make_unique<STBImageData>(_fileName.c_str(), TextureFormat::deriveBaseFormat(fileDetails.mFormat.mInternalFormat), fileDetails.mFormat.mType, flip));
+					images.push_back(std::make_unique<STBImageData>(_fileName.c_str(), TextureFormat::deriveBaseFormat(fileDetails.mFormat.mInternalFormat), flip));
 				}
 
 				std::vector<uint8_t*> data;
@@ -101,6 +101,11 @@ namespace neo {
 				if (successfulFileLoad) {
 					TextureBuilder details;
 					details.mFormat = fileDetails.mFormat;
+					// The file decides the texel type. GL converts it to the requested internal format on upload
+					details.mFormat.mType = images[0]->mByteFormat;
+					for (auto& image : images) {
+						NEO_ASSERT(image->mByteFormat == details.mFormat.mType, "Cubemap faces have different byte formats");
+					}
 					details.mDimensions = dimensions;
 					if (fileDetails.mFilePaths.size() == 1) {
 						details.mData = data[0];
