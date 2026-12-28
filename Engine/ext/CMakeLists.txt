@@ -159,6 +159,8 @@ PRIVATE
 )
 set_target_properties(tinygltf PROPERTIES FOLDER "Neo/ext/")
 target_compile_options(tinygltf PRIVATE "/WX-" "/W0")
+# tinygltf only records an external image's uri allowing the engine to do its own image loading
+target_compile_definitions(tinygltf PUBLIC TINYGLTF_NO_EXTERNAL_IMAGE)
 
 ## enkiTS
 file(GLOB ENKITS_HPP_FILES 

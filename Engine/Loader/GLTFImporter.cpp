@@ -162,8 +162,8 @@ namespace {
 	// One per model.images entry. Null if it didn't decode
 	using DecodedImages = std::vector<std::unique_ptr<neo::STBImageData>>;
 
-	// Decodes every image wide. The encoded copies are freed as each one decodes
-	DecodedImages _decodeImages(tinygltf::Model& model) {
+	// Reads and decodes every image wide. baseDir is the glTF's directory, which external image uris are relative to
+	DecodedImages _decodeImages(tinygltf::Model& model, const std::string& baseDir) {
 		using namespace neo;
 		TRACY_ZONE();
 
@@ -173,21 +173,25 @@ namespace {
 				TRACY_ZONEN("Decode Image");
 				tinygltf::Image& image = model.images[i];
 
-				const uint8_t* bytes = image.image.data();
-				size_t size = image.image.size();
+				// No flip, glTF's UV origin is the top left
 				if (image.bufferView > -1) {
 					const tinygltf::BufferView& bufferView = model.bufferViews[image.bufferView];
-					bytes = model.buffers[bufferView.buffer].data.data() + bufferView.byteOffset;
-					size = bufferView.byteLength;
+					decoded[i] = std::make_unique<STBImageData>(model.buffers[bufferView.buffer].data.data() + bufferView.byteOffset, bufferView.byteLength, types::texture::BaseFormats::RGBA, false);
 				}
-				if (size == 0) {
-					NEO_LOG_E("Image %u (%s) has no data", i, image.uri.c_str());
-					continue;
+				else if (!image.image.empty()) {
+					// Data uri
+					decoded[i] = std::make_unique<STBImageData>(image.image.data(), image.image.size(), types::texture::BaseFormats::RGBA, false);
+					std::vector<unsigned char>().swap(image.image); // Clear tinygltf's copy now that we have our own
 				}
-
-				// No flip, glTF's UV origin is the top left
-				decoded[i] = std::make_unique<STBImageData>(bytes, size, types::texture::BaseFormats::RGBA, false);
-				std::vector<unsigned char>().swap(image.image); // Clear tinygltf's copy now that we have our own
+				else if (!image.uri.empty()) {
+					// External file. TINYGLTF_NO_EXTERNAL_IMAGE leaves only its uri
+					std::string filePath;
+					tinygltf::URIDecode(image.uri, &filePath, nullptr);
+					decoded[i] = std::make_unique<STBImageData>((baseDir + filePath).c_str(), types::texture::BaseFormats::RGBA, false);
+				}
+				else {
+					NEO_LOG_E("Image %u has no data", i);
+				}
 			}
 		}, JobPriority::Low);
 		return decoded;
@@ -572,12 +576,12 @@ namespace neo {
 				std::string warn;
 
 				bool ret = false;
-				// Skip tinygltf's serial decode so _decodeImages can decode wide. A bufferView image's bytes already live in model.buffers;
-				// anything else (external file, data URI) is only on tinygltf's stack, so keep a copy
+				// Skip tinygltf's serial decode so _decodeImages can decode wide
+				// External files never get here, see TINYGLTF_NO_EXTERNAL_IMAGE
 				loader.SetImageLoader([](tinygltf::Image* image, const int, std::string*, std::string*, int, int, const unsigned char* bytes, int size, void*) {
 					image->as_is = true;
 					if (image->bufferView == -1) {
-						image->image.assign(bytes, bytes + size);
+						image->image.assign(bytes, bytes + size); // A bufferView image's bytes already live in model.buffers
 					}
 					return true;
 				}, nullptr);
@@ -620,7 +624,7 @@ namespace neo {
 					NEO_FAIL("%s has required extensions", path.c_str());
 				}
 
-				const DecodedImages images = _decodeImages(model);
+				const DecodedImages images = _decodeImages(model, path.substr(0, path.find_last_of("/\\") + 1));
 				_processNodes(path.c_str(), model.scenes[model.defaultScene].nodes, resourceManagers, model, images, baseTransform, ecs, meshOperator, cameraOperator);
 
 				NEO_LOG_I("Successfully imported %s", path.c_str());

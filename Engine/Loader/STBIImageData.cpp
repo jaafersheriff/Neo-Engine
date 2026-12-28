@@ -34,6 +34,20 @@ namespace neo {
 		}
 	}
 
+	STBImageData::STBImageData(const char* _filePath, types::texture::BaseFormats baseFormat, bool flip) {
+		mFilePath = _filePath;
+		stbi_set_flip_vertically_on_load_thread(flip);
+		int _components;
+		if (stbi_is_16_bit(mFilePath.c_str())) {
+			mByteFormat = types::ByteFormats::UnsignedShort;
+			mData = reinterpret_cast<uint8_t*>(stbi_load_16(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat)));
+		}
+		else {
+			mByteFormat = types::ByteFormats::UnsignedByte;
+			mData = stbi_load(mFilePath.c_str(), &mWidth, &mHeight, &_components, _desiredChannels(baseFormat));
+		}
+	}
+
 	STBImageData::STBImageData(const uint8_t* bytes, size_t size, types::texture::BaseFormats baseFormat, bool flip) {
 		NEO_ASSERT(size <= static_cast<size_t>(INT_MAX), "Encoded image is too big for stbi: %zu bytes", size);
 		const int len = static_cast<int>(size);

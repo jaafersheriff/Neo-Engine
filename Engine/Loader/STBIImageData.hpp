@@ -6,6 +6,7 @@
 namespace neo {
 	struct STBImageData {
 		STBImageData(const char* _filePath, types::texture::BaseFormats baseFormat, types::ByteFormats byteFormat, bool flip);
+		STBImageData(const char* _filePath, types::texture::BaseFormats baseFormat, bool flip);
 		STBImageData(const uint8_t* bytes, size_t size, types::texture::BaseFormats baseFormat, bool flip);
 		~STBImageData();
 
