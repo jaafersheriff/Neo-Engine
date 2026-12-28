@@ -9,6 +9,7 @@
 #include "ResourceManager/ResourceManagers.hpp"
 
 #include "Jobs/JobSystem.hpp"
+#include "Loader/STBIImageData.hpp"
 #include "Util/ServiceLocator.hpp"
 
 #pragma warning(push)
@@ -24,7 +25,6 @@
 #pragma warning(disable: 4267)
 #define TINYGLTF_USE_CPP14 
 #include <tiny_gltf.h>
-#include <stb_image.h>
 #pragma warning(pop)
 
 namespace {
@@ -81,85 +81,16 @@ namespace {
 		}
 	}
 
-	inline neo::types::InternalFormats _translateTinyGltfPixelType(int pixel_type, neo::types::texture::BaseFormats baseFormat) {
-		switch (pixel_type) {
-		case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-			if (baseFormat == neo::types::texture::BaseFormats::RGBA) {
-				return neo::types::InternalFormats::RGBA8_UNORM;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RGB) {
-				return neo::types::InternalFormats::RGB8_UNORM;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RG) {
-				return neo::types::InternalFormats::RG8_UNORM;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::R) {
-				return neo::types::InternalFormats::R8_UNORM;
-			}
-			break;
-		case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
-			if (baseFormat == neo::types::texture::BaseFormats::RGBA) {
-				return neo::types::InternalFormats::RGBA16_UI;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RGB) {
-				return neo::types::InternalFormats::RGB16_UI;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RG) {
-				return neo::types::InternalFormats::RG16_UI;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::R) {
-				return neo::types::InternalFormats::R16_UI;
-			}
-			break;
-		case TINYGLTF_COMPONENT_TYPE_FLOAT:
-			if (baseFormat == neo::types::texture::BaseFormats::RGBA) {
-				return neo::types::InternalFormats::RGBA32_F;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RGB) {
-				return neo::types::InternalFormats::RGB32_F;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::RG) {
-				return neo::types::InternalFormats::RG32_F;
-			}
-			else if (baseFormat == neo::types::texture::BaseFormats::R) {
-				return neo::types::InternalFormats::R32_F;
-			}
-			break;
+	// Images always decode to RGBA, as tinygltf's own loader did, so the texel size only comes from the bit depth
+	inline neo::types::InternalFormats _rgbaInternalFormat(neo::types::ByteFormats byteFormat) {
+		switch (byteFormat) {
+		case neo::types::ByteFormats::UnsignedByte:
+			return neo::types::InternalFormats::RGBA8_UNORM;
+		case neo::types::ByteFormats::UnsignedShort:
+			return neo::types::InternalFormats::RGBA16_UI;
 		default:
-			NEO_FAIL("Unsupported pixel type %d", pixel_type);
-		}
-
-		NEO_FAIL("Invalid combo of internal/base format");
-		return neo::types::InternalFormats::RGBA8_UNORM;
-	}
-
-	inline neo::types::texture::BaseFormats _getGLBaseFormat(int components) {
-		switch (components) {
-		case  1:
-			return neo::types::texture::BaseFormats::R;
-		case  2:
-			return neo::types::texture::BaseFormats::RG;
-		case  3:
-			return neo::types::texture::BaseFormats::RGB;
-		case  4:
-			return neo::types::texture::BaseFormats::RGBA;
-		default:
-			NEO_FAIL("Invalid number of components: %d", components);
-			return neo::types::texture::BaseFormats::RGB;
-		}
-	}
-
-	inline neo::types::ByteFormats _getGLType(int bits) {
-		switch (bits) {
-		case  8:
-			return neo::types::ByteFormats::UnsignedByte;
-		case  16:
-			return neo::types::ByteFormats::UnsignedShort;
-		case  32:
-			return neo::types::ByteFormats::Float;
-		default:
-			NEO_FAIL("Unsupported bit depth %d", bits);
-			return neo::types::ByteFormats::UnsignedByte;
+			NEO_FAIL("Unsupported image byte format");
+			return neo::types::InternalFormats::RGBA8_UNORM;
 		}
 	}
 
@@ -228,7 +159,41 @@ namespace {
 		}
 	}
 
-	neo::TextureHandle _loadTexture(neo::TextureManager& textureManager, const char* path, const tinygltf::Model& model, int index, int texCoord) {
+	// One per model.images entry. Null if it didn't decode
+	using DecodedImages = std::vector<std::unique_ptr<neo::STBImageData>>;
+
+	// Decodes every image wide. The encoded copies are freed as each one decodes
+	DecodedImages _decodeImages(tinygltf::Model& model) {
+		using namespace neo;
+		TRACY_ZONE();
+
+		DecodedImages decoded(model.images.size());
+		ServiceLocator<JobSystem>::ref().parallelFor(static_cast<uint32_t>(model.images.size()), 1, [&](uint32_t begin, uint32_t end, uint32_t) {
+			for (uint32_t i = begin; i < end; ++i) {
+				TRACY_ZONEN("Decode Image");
+				tinygltf::Image& image = model.images[i];
+
+				const uint8_t* bytes = image.image.data();
+				size_t size = image.image.size();
+				if (image.bufferView > -1) {
+					const tinygltf::BufferView& bufferView = model.bufferViews[image.bufferView];
+					bytes = model.buffers[bufferView.buffer].data.data() + bufferView.byteOffset;
+					size = bufferView.byteLength;
+				}
+				if (size == 0) {
+					NEO_LOG_E("Image %u (%s) has no data", i, image.uri.c_str());
+					continue;
+				}
+
+				// No flip, glTF's UV origin is the top left
+				decoded[i] = std::make_unique<STBImageData>(bytes, size, types::texture::BaseFormats::RGBA, false);
+				std::vector<unsigned char>().swap(image.image); // Clear tinygltf's copy now that we have our own
+			}
+		}, JobPriority::Low);
+		return decoded;
+	}
+
+	neo::TextureHandle _loadTexture(neo::TextureManager& textureManager, const char* path, const tinygltf::Model& model, const DecodedImages& images, int index, int texCoord) {
 		using namespace neo; 
 		TRACY_ZONE();
 
@@ -259,9 +224,15 @@ namespace {
 			return textureHandle;
 		}
 
+		const STBImageData* decodedImage = images[texture.source].get();
+		if (!decodedImage || !*decodedImage) {
+			NEO_LOG_E("Image %d of %s didn't decode -- %s gets no texture", texture.source, path, handleName.c_str());
+			return NEO_INVALID_HANDLE;
+		}
+
 		TextureBuilder builder;
-		builder.mFormat.mType = _getGLType(image.bits);
-		builder.mFormat.mInternalFormat = _translateTinyGltfPixelType(image.pixel_type, _getGLBaseFormat(image.component));
+		builder.mFormat.mType = decodedImage->mByteFormat;
+		builder.mFormat.mInternalFormat = _rgbaInternalFormat(decodedImage->mByteFormat);
 		builder.mFormat.mMipCount = 6; // Don't want to risk blowing up vram?
 		if (texture.sampler > -1) {
 			const auto& sampler = model.samplers[texture.sampler];
@@ -280,9 +251,9 @@ namespace {
 			}
 		}
 
-		builder.mDimensions.x = static_cast<uint16_t>(image.width);
-		builder.mDimensions.y = static_cast<uint16_t>(image.height);
-		builder.mData = const_cast<uint8_t*>(image.image.data());
+		builder.mDimensions.x = static_cast<uint16_t>(decodedImage->mWidth);
+		builder.mDimensions.y = static_cast<uint16_t>(decodedImage->mHeight);
+		builder.mData = decodedImage->mData;
 		return textureManager.asyncLoad(textureHandle, builder, !texture.name.empty() ? texture.name : handleName);
 	}
 
@@ -346,7 +317,7 @@ namespace {
 		};
 	}
 
-	std::vector<neo::GLTFImporter::MeshNode> _processMeshNode(const char* path, neo::ResourceManagers& resourceManagers, const tinygltf::Model& model, const tinygltf::Node& node, const neo::SpatialComponent& nodeSpatial) {
+	std::vector<neo::GLTFImporter::MeshNode> _processMeshNode(const char* path, neo::ResourceManagers& resourceManagers, const tinygltf::Model& model, const DecodedImages& images, const tinygltf::Node& node, const neo::SpatialComponent& nodeSpatial) {
 		using namespace neo;
 		TRACY_ZONE();
 
@@ -467,16 +438,16 @@ namespace {
 					NEO_FAIL("Invalid alpha mode");
 				}
 
-				outNode.mMaterial.mNormalMap = _loadTexture(resourceManagers.mTextureManager, path, model, material.normalTexture.index, material.normalTexture.texCoord);
+				outNode.mMaterial.mNormalMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.normalTexture.index, material.normalTexture.texCoord);
 				outNode.mMaterial.mNormalScale = static_cast<float>(material.normalTexture.scale);
 
-				outNode.mMaterial.mOcclusionMap = _loadTexture(resourceManagers.mTextureManager, path, model, material.occlusionTexture.index, material.occlusionTexture.texCoord);
+				outNode.mMaterial.mOcclusionMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.occlusionTexture.index, material.occlusionTexture.texCoord);
 				outNode.mMaterial.mOcclusionStrength = static_cast<float>(material.occlusionTexture.strength);
 
 				if (material.emissiveFactor.size() == 3) {
 					outNode.mMaterial.mEmissiveFactor = glm::vec3(material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]);
 				}
-				outNode.mMaterial.mEmissiveMap = _loadTexture(resourceManagers.mTextureManager, path, model, material.emissiveTexture.index, material.emissiveTexture.texCoord);
+				outNode.mMaterial.mEmissiveMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.emissiveTexture.index, material.emissiveTexture.texCoord);
 
 				outNode.mMaterial.mMetallic = static_cast<float>(material.pbrMetallicRoughness.metallicFactor);
 				outNode.mMaterial.mRoughness = static_cast<float>(material.pbrMetallicRoughness.roughnessFactor);
@@ -488,8 +459,8 @@ namespace {
 						material.pbrMetallicRoughness.baseColorFactor[3]
 					);
 				}
-				outNode.mMaterial.mAlbedoMap = _loadTexture(resourceManagers.mTextureManager, path, model, material.pbrMetallicRoughness.baseColorTexture.index, material.pbrMetallicRoughness.baseColorTexture.texCoord);
-				outNode.mMaterial.mMetallicRoughnessMap = _loadTexture(resourceManagers.mTextureManager, path, model, material.pbrMetallicRoughness.metallicRoughnessTexture.index, material.pbrMetallicRoughness.metallicRoughnessTexture.texCoord);
+				outNode.mMaterial.mAlbedoMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.pbrMetallicRoughness.baseColorTexture.index, material.pbrMetallicRoughness.baseColorTexture.texCoord);
+				outNode.mMaterial.mMetallicRoughnessMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.pbrMetallicRoughness.metallicRoughnessTexture.index, material.pbrMetallicRoughness.metallicRoughnessTexture.texCoord);
 
 			}
 			outNodes.emplace_back(outNode);
@@ -503,6 +474,7 @@ namespace {
 		const int nodeID,
 		neo::ResourceManagers& resourceManagers,
 		const tinygltf::Model& model,
+		const DecodedImages& images,
 		const tinygltf::Node& node,
 		glm::mat4 parentXform,
 		neo::ECS& ecs,
@@ -518,6 +490,7 @@ namespace {
 		const std::vector<int>& nodeIDs,
 		neo::ResourceManagers& resourceManagers,
 		const tinygltf::Model& model,
+		const DecodedImages& images,
 		glm::mat4 parentXform,
 		neo::ECS& ecs,
 		neo::GLTFImporter::MeshNodeOp meshNodeOperator,
@@ -526,7 +499,7 @@ namespace {
 		const uint32_t count = static_cast<uint32_t>(nodeIDs.size());
 		if (count < kNodeGoWideThreshold) {
 			for (int nodeID : nodeIDs) {
-				_processNode(path, nodeID, resourceManagers, model, model.nodes[nodeID], parentXform, ecs, meshNodeOperator, cameraNodeOperator);
+				_processNode(path, nodeID, resourceManagers, model, images, model.nodes[nodeID], parentXform, ecs, meshNodeOperator, cameraNodeOperator);
 			}
 			return;
 		}
@@ -534,7 +507,7 @@ namespace {
 		neo::ServiceLocator<neo::JobSystem>::ref().parallelFor(count, 1, [&](uint32_t begin, uint32_t end, uint32_t) {
 			for (uint32_t i = begin; i < end; ++i) {
 				const int nodeID = nodeIDs[i];
-				_processNode(path, nodeID, resourceManagers, model, model.nodes[nodeID], parentXform, ecs, meshNodeOperator, cameraNodeOperator);
+				_processNode(path, nodeID, resourceManagers, model, images, model.nodes[nodeID], parentXform, ecs, meshNodeOperator, cameraNodeOperator);
 			}
 		}, neo::JobPriority::Low);
 	}
@@ -543,7 +516,8 @@ namespace {
 		const char* path, 
 		const int nodeID, 
 		neo::ResourceManagers& resourceManagers, 
-		const tinygltf::Model& model, 
+		const tinygltf::Model& model,
+		const DecodedImages& images,
 		const tinygltf::Node& node, 
 		glm::mat4 parentXform,
 		neo::ECS& ecs,
@@ -562,14 +536,14 @@ namespace {
 
 		SpatialComponent nodeSpatial = _processSpatial(node, parentXform);
 		const glm::mat4 childXform = nodeSpatial.getModelMatrix();
-		_processNodes(path, node.children, resourceManagers, model, childXform, ecs, meshNodeOperator, cameraNodeOperator);
+		_processNodes(path, node.children, resourceManagers, model, images, childXform, ecs, meshNodeOperator, cameraNodeOperator);
 
 		if (node.camera > -1) {
 			TRACY_ZONEN("CameraNodeOp");
 			cameraNodeOperator(ecs, _processCameraNode(model, node, nodeSpatial));
 		}
 		else if (node.mesh > -1) {
-			for (const GLTFImporter::MeshNode& mesh : _processMeshNode(path, resourceManagers, model, node, nodeSpatial)) {
+			for (const GLTFImporter::MeshNode& mesh : _processMeshNode(path, resourceManagers, model, images, node, nodeSpatial)) {
 				TRACY_ZONEN("MeshNodeOp");
 				meshNodeOperator(ecs, mesh);
 			}
@@ -598,8 +572,15 @@ namespace neo {
 				std::string warn;
 
 				bool ret = false;
-				// Thread-local in stb, so it has to be set on worker thread
-				stbi_set_flip_vertically_on_load_thread(false);
+				// Skip tinygltf's serial decode so _decodeImages can decode wide. A bufferView image's bytes already live in model.buffers;
+				// anything else (external file, data URI) is only on tinygltf's stack, so keep a copy
+				loader.SetImageLoader([](tinygltf::Image* image, const int, std::string*, std::string*, int, int, const unsigned char* bytes, int size, void*) {
+					image->as_is = true;
+					if (image->bufferView == -1) {
+						image->image.assign(bytes, bytes + size);
+					}
+					return true;
+				}, nullptr);
 				NEO_LOG_I("Loading gltf %s", path.c_str());
 				if (path.size() > 5 && path.find(".gltf", path.size() - 5) != std::string::npos) {
 					TRACY_ZONEN("LoadASCIIFromFile");
@@ -639,7 +620,8 @@ namespace neo {
 					NEO_FAIL("%s has required extensions", path.c_str());
 				}
 
-				_processNodes(path.c_str(), model.scenes[model.defaultScene].nodes, resourceManagers, model, baseTransform, ecs, meshOperator, cameraOperator);
+				const DecodedImages images = _decodeImages(model);
+				_processNodes(path.c_str(), model.scenes[model.defaultScene].nodes, resourceManagers, model, images, baseTransform, ecs, meshOperator, cameraOperator);
 
 				NEO_LOG_I("Successfully imported %s", path.c_str());
 			}, JobPriority::Low);
