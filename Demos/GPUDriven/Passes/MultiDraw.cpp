@@ -31,5 +31,6 @@ namespace GPUDriven {
 
 		// Mesh::draw normally counts these. Triangles are left out, because only the GPU knows what it drew
 		GLDevice::stats().mNumDraws++;
+		// TODO - could we estimate GLDevice::stats().mNumPrimitives += ?
 	}
 }

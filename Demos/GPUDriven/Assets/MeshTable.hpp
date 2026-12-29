@@ -31,7 +31,7 @@ namespace GPUDriven {
 		uint32_t mPadding = 0;    // std430 aligns vec4 to 16 bytes
 		glm::vec4 mBounds{ 0.f }; // Local space sphere. xyz: center, w: radius
 	};
-	static_assert(sizeof(MeshRange) == 32, "Must match MeshRange in buildCommands.compute");
+	static_assert(sizeof(MeshRange) == 32, "Must match MeshRange in meshRange.glsl");
 
 	// What the passes need to draw from a MeshTable
 	struct GPUMeshHandles {

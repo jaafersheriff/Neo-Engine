@@ -1,0 +1,122 @@
+#include "gpudriven/drawCommand.glsl"
+#include "gpudriven/meshRange.glsl"
+#include "gpudriven/objectData.glsl"
+
+layout(std430, binding = 0) readonly buffer Objects {
+	ObjectData objects[];
+};
+
+layout(std430, binding = 1) readonly buffer MeshRanges {
+	MeshRange meshRanges[];
+};
+
+layout(std430, binding = 2) buffer Commands {
+	DrawCommand commands[];
+};
+
+layout(std430, binding = 3) readonly buffer DrawCounts {
+	uint drawCounts[]; // Commands buildCommands.compute wrote per bucket
+};
+
+uniform uint rangeStart; // Index in commands where the bucket's range starts
+uniform uint bucketIndex; // Index into drawCounts
+uniform vec3 camPos;
+uniform vec3 camForward; // Unit length
+
+layout(local_size_x = 1024) in; // Must match kSortGroupSize in SortCommands.cpp
+
+const uint kMaxSortedCommands = 2048u; // matches SortCommands.cpp
+
+shared float sortKeys[kMaxSortedCommands];
+shared uint objectIDs[kMaxSortedCommands];
+
+// Input: indices into shared arrays
+bool furtherThan(uint a, uint b) {
+	float keyA = sortKeys[a];
+	float keyB = sortKeys[b];
+	if (keyA == keyB) {
+		// Tie-break using the unique index in the objects array
+		return objectIDs[a] < objectIDs[b];
+	}
+
+	return keyA > keyB;
+}
+
+// Input: indices into shared arrays
+void swapEntries(uint a, uint b) {
+	float tmpKey = sortKeys[a];
+	uint tmpObjectID = objectIDs[a];
+
+	sortKeys[a] = sortKeys[b];
+	objectIDs[a] = objectIDs[b];
+
+	sortKeys[b] = tmpKey;
+	objectIDs[b] = tmpObjectID;
+}
+
+void main() {
+	
+	const uint drawCount = drawCounts[bucketIndex];
+	if (drawCount < 2) {
+		return; // nothing to sort
+	}
+
+	// Round the count up to a power of 2, for padding in the sort
+	uint paddedDrawCount = 1u << (findMSB(drawCount - 1u) + 1);
+
+	// Each thread is just writing <= 2 elements to the shared arrays, spaced by 1024 (gl_WorkGroupSize.x)
+	for(uint i = gl_LocalInvocationID.x; i < paddedDrawCount; i += gl_WorkGroupSize.x) {
+		if (i < drawCount) {
+			uint objectID = commands[rangeStart + i].baseInstance;
+			objectIDs[i] = objectID;
+
+			ObjectData object = objects[objectID];
+			
+			vec4 bounds = meshRanges[object.meshIndex].bounds;
+			vec3 worldPos = vec3(object.M * vec4(bounds.xyz, 1.0));
+			sortKeys[i] = dot(worldPos - camPos, camForward);
+		}
+		else {
+			sortKeys[i] = -FP32_MAX;
+			objectIDs[i] = U32_MAX;
+		}
+	}
+
+	memoryBarrierShared(); // Make this invocation's writes visible to others
+	barrier(); // Make all invocations sync here
+
+
+	// bitonic sort
+	for(uint k = 2; k <= paddedDrawCount; k <<= 1) { // doubling from 2^1 to paddedDrawCount
+		for(uint j = k >> 1; j >= 1; j >>= 1 ) {   // halving from k>>1 to 1
+			for(uint i = gl_LocalInvocationID.x; i < paddedDrawCount; i += gl_WorkGroupSize.x) { // This thread's <= 2 elements
+				uint partner = i ^ j;
+				if (partner > i) {
+					if ((i & k) == 0u) {
+						if (furtherThan(partner, i)) {
+							swapEntries(partner, i);
+						}
+					}
+					else if (furtherThan(i, partner)) {
+						swapEntries(partner, i);
+					}
+				}
+			}
+			memoryBarrierShared(); 
+			barrier(); 
+		}
+	}
+
+	
+	for(uint i = gl_LocalInvocationID.x; i < drawCount; i += gl_WorkGroupSize.x) {
+		uint objectID = objectIDs[i];
+		MeshRange meshRange = meshRanges[objects[objectID].meshIndex];
+
+		// Reconstruct draw command from other buffers - same as buildCommands.compute
+		commands[rangeStart + i].indexCount = meshRange.indexCount;
+		commands[rangeStart + i].firstIndex = meshRange.firstIndex;
+		commands[rangeStart + i].baseVertex = meshRange.baseVertex;
+		commands[rangeStart + i].instanceCount = 1u;
+		commands[rangeStart + i].baseInstance = objectID;
+	}
+}

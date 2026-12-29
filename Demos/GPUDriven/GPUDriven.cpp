@@ -4,6 +4,7 @@
 #include "Passes/DrawObjectShadows.hpp"
 #include "Passes/DrawObjects.hpp"
 #include "Passes/ScatterObjects.hpp"
+#include "Passes/SortCommands.hpp"
 #include "Scene/CollectObjectUpdatesSystem.hpp"
 #include "Scene/ExtractObjects.hpp"
 #include "Scene/GPUSceneComponent.hpp"
@@ -39,6 +40,7 @@
 #include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
 #include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
 #include "Renderer/RenderingSystems/FXAARenderer.hpp"
+#include "Renderer/RenderingSystems/SkyboxRenderer.hpp"
 #include "Renderer/RenderingSystems/TonemapRenderer.hpp"
 #include "GLBackend/Framebuffer.hpp"
 #include "Renderer/RenderingSystems/RenderPass.hpp"
@@ -146,7 +148,9 @@ namespace GPUDriven {
 	}
 
 	void Demo::init(ECS& ecs, ResourceManagers& resourceManagers) {
-		ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUDrivenParamsComponent>()));
+		GPUDrivenParamsComponent params;
+		params.mBloomParams.mLuminanceThreshold = 0.45f;
+		ecs.submitEntity(std::move(ECS::EntityBuilder{}.attachComponent<GPUDrivenParamsComponent>(params)));
 
 		mScene = std::make_unique<GPUScene>();
 
@@ -158,7 +162,7 @@ namespace GPUDriven {
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Camera")
 				.attachComponent<SpatialComponent>(spatial)
-				.attachComponent<CameraComponent>(1.f, 200.f, CameraComponent::Perspective{ 45.f, 1.f })
+				.attachComponent<CameraComponent>(0.25f, 100.f, CameraComponent::Perspective{ 45.f, 1.f })
 				.attachComponent<CameraControllerComponent>(0.4f, 7.f)
 				.attachComponent<MainCameraComponent>()
 				.attachComponent<FrustumFitSourceComponent>()
@@ -169,11 +173,11 @@ namespace GPUDriven {
 		{
 			SpatialComponent spatial(glm::vec3(0.f), glm::vec3(1.f));
 			spatial.setLookDir(glm::vec3(-0.08f, -0.98f, -0.13f));
-			CSMShadowMapComponent csmShadowMap(2048, resourceManagers.mTextureManager); // Cascade 0 is 2048, then each cascade halves it
+			CSMShadowMapComponent csmShadowMap(2048, resourceManagers.mTextureManager);
 			ecs.submitEntity(std::move(ECS::EntityBuilder{}
 				.attachComponent<TagComponent>("Light")
 				.attachComponent<SpatialComponent>(spatial)
-				.attachComponent<LightComponent>(glm::vec3(1.f), 2.f * glm::pi<float>())
+				.attachComponent<LightComponent>(glm::vec3(0.922f, 0.847f, 0.643f), 4.f * glm::pi<float>())
 				.attachComponent<MainLightComponent>()
 				.attachComponent<DirectionalLightComponent>()
 				// Only for CSMFittingSystem and extractCSMShadowInfo, which look for one. The cascades get their own cameras
@@ -184,6 +188,39 @@ namespace GPUDriven {
 			for (auto& csmCamera : createCSMCameras()) {
 				ecs.submitEntity(std::move(csmCamera));
 			}
+		}
+
+		/* Skybox */
+		{
+			ecs.submitEntity(std::move(ECS::EntityBuilder{}
+				.attachComponent<TagComponent>("Skybox")
+				.attachComponent<SkyboxComponent>(resourceManagers.mTextureManager.asyncLoad("skybox", TextureFiles{
+					{
+						"envmap_miramar/miramar_ft.tga", 
+						"envmap_miramar/miramar_bk.tga", 
+						"envmap_miramar/miramar_up.tga", 
+						"envmap_miramar/miramar_dn.tga", 
+						"envmap_miramar/miramar_rt.tga", 
+						"envmap_miramar/miramar_lf.tga" 
+					},
+					TextureFormat{
+						types::texture::Target::TextureCube,
+						types::InternalFormats::RGBA8_UNORM,
+						TextureFilter {
+							types::texture::Filters::Linear,
+							types::texture::Filters::Linear,
+							types::texture::Filters::Linear
+						},
+						TextureWrap {
+							types::texture::Wraps::Clamp,
+							types::texture::Wraps::Clamp,
+							types::texture::Wraps::Clamp
+						},
+						types::ByteFormats::Float,
+						7
+					}
+					}))
+			));
 		}
 
 		/* Objects */
@@ -240,9 +277,11 @@ namespace GPUDriven {
 			drawObjects<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
-			// DEFERRED - 6g-4: the transparent buckets draw in atomicAdd order, which changes every frame. sortTransparent will order them far to near by the view depth of each bounding sphere's center
+			// buildCommands packs the transparent commands in atomicAdd order, which changes every frame. sortCommands orders them far to near by view depth
 			// TODO - view depth flips the order of decals layered on one surface as the camera moves. A sort priority per object, compared before depth, would keep the authored layering
 			// glTF has no such field, so the priority needs a source first, such as a value on TransparentComponent set by the loader or the scene
+			sortCommands<TransparentComponent, SingleSidedComponent>(renderPasses, scene, drawCommands, cameraSpatial.getPosition(), cameraSpatial.getLookDir());
+			sortCommands<TransparentComponent, DoubleSidedComponent>(renderPasses, scene, drawCommands, cameraSpatial.getPosition(), cameraSpatial.getLookDir());
 			drawObjects<TransparentComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
@@ -260,6 +299,8 @@ namespace GPUDriven {
 			drawForwardPBR<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 		}
 
+		drawSkybox(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
+
 		auto outputTargetHandle = resourceManagers.mFramebufferManager.asyncLoad(
 			"Output Target",
 			FramebufferExternalAttachments{
@@ -269,7 +310,6 @@ namespace GPUDriven {
 		);
 		renderPasses.clear(outputTargetHandle, types::framebuffer::AttachmentBit::Color, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Output");
 		const TextureHandle bloomResults = params.mDoBloom ? bloom(renderPasses, resourceManagers, viewport.mSize, sceneColor, params.mBloomParams) : sceneColor;
-		// FXAA finds edges by luma, so it runs on the tonemapped sRGB image rather than the linear HDR one
 		drawFXAA(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, bloomResults));
 	}
 

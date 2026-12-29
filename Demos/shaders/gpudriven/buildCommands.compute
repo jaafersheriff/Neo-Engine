@@ -1,21 +1,6 @@
+#include "gpudriven/drawCommand.glsl"
+#include "gpudriven/meshRange.glsl"
 #include "gpudriven/objectData.glsl"
-
-// Matches MeshTable.hpp
-struct MeshRange {
-	uint indexCount;
-	uint firstIndex;
-	int baseVertex;
-	vec4 bounds; // Local space sphere. xyz: center, w: radius
-};
-
-// Matches DrawCommand in DrawCommands.hpp. OpenGL reads this layout, so the order is fixed
-struct DrawCommand {
-	uint indexCount;
-	uint instanceCount;
-	uint firstIndex;
-	int baseVertex;
-	uint baseInstance;
-};
 
 layout(std430, binding = 0) readonly buffer Objects {
 	ObjectData objects[];
