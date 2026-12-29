@@ -454,6 +454,13 @@ namespace {
 				if (material.emissiveFactor.size() == 3) {
 					outNode.mMaterial.mEmissiveFactor = glm::vec3(material.emissiveFactor[0], material.emissiveFactor[1], material.emissiveFactor[2]);
 				}
+				// KHR_materials_emissive_strength scales emissiveFactor past the core spec's [0, 1]
+				if (auto strength = material.extensions.find("KHR_materials_emissive_strength"); strength != material.extensions.end()) {
+					const tinygltf::Value& emissiveStrength = strength->second.Get("emissiveStrength");
+					if (emissiveStrength.IsNumber()) {
+						outNode.mMaterial.mEmissiveFactor *= static_cast<float>(emissiveStrength.GetNumberAsDouble());
+					}
+				}
 				outNode.mMaterial.mEmissiveMap = _loadTexture(resourceManagers.mTextureManager, path, model, images, material.emissiveTexture.index, material.emissiveTexture.texCoord);
 
 				outNode.mMaterial.mMetallic = static_cast<float>(material.pbrMetallicRoughness.metallicFactor);

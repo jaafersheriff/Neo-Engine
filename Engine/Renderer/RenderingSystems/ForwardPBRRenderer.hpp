@@ -58,6 +58,7 @@ namespace neo {
 			renderState.mCullFace = std::nullopt;
 		}
 		if (containsTransparency) {
+			renderState.mDepthState = DepthState{ DepthFunc::Less, false };
 			renderState.mBlendState = BlendState{
 				BlendEquation::Add,
 				BlendFuncSrc::Alpha,
