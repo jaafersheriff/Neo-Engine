@@ -1,8 +1,10 @@
 #include "ExtractObjects.hpp"
+#include "GPUDrivenComponent.hpp"
 #include "ObjectSlotComponent.hpp"
 
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
+#include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
 
 #include <optional>
@@ -15,10 +17,15 @@ namespace GPUDriven {
 	// 1. doesn't require iterating over each object
 	// 2. can react to new/discarded entities
 	// Probably works with whatever replaces CollectObjectUpdatesSystem
+	// The only walk over the objects that builds GPU data. CollectObjectUpdatesSystem only sees the ObjectSlotComponents attached here
 	void extractObjects(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene, const DrawLayout& drawLayout) {
 		scene.mDrawLayout = drawLayout;
 		uint32_t numUnmatched = 0;
-		for (auto&& [entity, spatial, meshComponent, material] : ecs.getView<SpatialComponent, MeshComponent, MaterialComponent>().each()) {
+		const auto view = ecs.getView<const GPUDrivenComponent, const SpatialComponent, const MeshComponent, const MaterialComponent>();
+		for (auto entity : view) {
+			const auto& spatial = view.get<const SpatialComponent>(entity);
+			const auto& meshComponent = view.get<const MeshComponent>(entity);
+			const auto& material = view.get<const MaterialComponent>(entity);
 			const std::optional<uint32_t> meshIndex = scene.mMeshTable.find(meshComponent.mMeshHandle);
 			if (!meshIndex) {
 				continue;
@@ -29,6 +36,10 @@ namespace GPUDriven {
 				numUnmatched++;
 				continue;
 			}
+
+			// TODO - unused, but could be used to set a bitfield in the object that buildCommands.compute can use to filter objects
+			const bool shadowCaster = ecs.has<ShadowCasterRenderComponent>(entity);
+			NEO_UNUSED(shadowCaster);
 
 			// TODO - material data construction should move to material table
 			MaterialData materialData;
@@ -44,10 +55,10 @@ namespace GPUDriven {
 			const uint32_t materialIndex = scene.mMaterialTable.findOrAdd(materialData);
 			const uint32_t slot = scene.mObjects.add(
 				// TODO - object construction should move to object table
-				ObjectData{ 
-					spatial.getModelMatrix(), 
-					*meshIndex, 
-					materialIndex, 
+				ObjectData{
+					spatial.getModelMatrix(),
+					*meshIndex,
+					materialIndex,
 					*bucketIndex
 				}
 			);

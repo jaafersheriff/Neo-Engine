@@ -44,7 +44,6 @@ namespace GPUDriven {
 			renderState.mCullFace = std::nullopt;
 		}
 		if constexpr (transparent) {
-			// Test against opaque depth but don't write it, so a blended triangle never hides another blended triangle drawn after it
 			renderState.mDepthState = DepthState{ DepthFunc::Less, false };
 			renderState.mBlendState = BlendState{
 				BlendEquation::Add,

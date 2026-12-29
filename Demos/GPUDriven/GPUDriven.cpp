@@ -7,6 +7,7 @@
 #include "Passes/SortCommands.hpp"
 #include "Scene/CollectObjectUpdatesSystem.hpp"
 #include "Scene/ExtractObjects.hpp"
+#include "Scene/GPUDrivenComponent.hpp"
 #include "Scene/GPUSceneComponent.hpp"
 #include "Scene/ObjectSlotComponent.hpp"
 #include "Engine/Engine.hpp"
@@ -20,15 +21,15 @@
 #include "ECS/Component/CollisionComponent/BoundingBoxComponent.hpp"
 #include "ECS/Component/EngineComponents/TagComponent.hpp"
 #include "ECS/Component/HardwareComponent/ViewportDetailsComponent.hpp"
+#include "ECS/Component/LightComponent/DirectionalLightComponent.hpp"
 #include "ECS/Component/LightComponent/LightComponent.hpp"
 #include "ECS/Component/RenderingComponent/AlphaTestComponent.hpp"
 #include "ECS/Component/RenderingComponent/DoubleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/OpaqueComponent.hpp"
 #include "ECS/Component/RenderingComponent/MeshComponent.hpp"
 #include "ECS/Component/RenderingComponent/MaterialComponent.hpp"
-#include "ECS/Component/RenderingComponent/ForwardPBRRenderComponent.hpp"
-#include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/ShadowMapComponents.hpp"
+#include "ECS/Component/RenderingComponent/ShadowCasterRenderComponent.hpp"
 #include "ECS/Component/RenderingComponent/SingleSidedComponent.hpp"
 #include "ECS/Component/RenderingComponent/TransparentComponent.hpp"
 #include "ECS/Component/SpatialComponent/SpatialComponent.hpp"
@@ -38,7 +39,6 @@
 
 #include "Renderer/RenderingSystems/BloomRenderer.hpp"
 #include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
-#include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
 #include "Renderer/RenderingSystems/FXAARenderer.hpp"
 #include "Renderer/RenderingSystems/SkyboxRenderer.hpp"
 #include "Renderer/RenderingSystems/TonemapRenderer.hpp"
@@ -69,6 +69,9 @@ namespace GPUDriven {
 				[&meshes](ECS& ecs, const GLTFImporter::MeshNode& node) {
 					// The sphere around the box. Looser than one fitted to the vertices, but glTF gives us the box for free
 					const glm::vec4 bounds((node.mMin + node.mMax) / 2.f, glm::distance(node.mMin, node.mMax) / 2.f);
+					// TODO - engine port: GLTFImporter still uploads every mesh on its own through MeshManager::asyncLoad, then hands the vertices back here to be packed again
+					// Nothing draws those per-mesh uploads anymore. MeshComponent's handle is only MeshTable's lookup key. Once promoted, the importer could
+					// append straight into a packed geometry (MeshManager owning MeshTable's job), with no per-mesh GPU copy 
 					meshes.add(node.mMeshHandle, node.mMeshDetails, bounds);
 
 					ECS::EntityBuilder builder;
@@ -78,10 +81,10 @@ namespace GPUDriven {
 					builder.attachComponent<SpatialComponent>(node.mSpatial)
 						.attachComponent<MeshComponent>(node.mMeshHandle)
 						.attachComponent<BoundingBoxComponent>(node.mMin, node.mMax)
-						.attachComponent<ForwardPBRRenderComponent>()
+						.attachComponent<GPUDrivenComponent>()
 						.attachComponent<MaterialComponent>(node.mMaterial);
-					// Transparent objects cast no shadows in either mode
-					// Only drawCSMShadows looks at ShadowCasterRenderComponent. drawObjectShadows draws the opaque and alpha test buckets
+					// No ShadowCasterRenderComponent: drawObjectShadows picks casters by bucket, not per object, so nothing would read it
+					// Transparent objects cast no shadows, because drawObjectShadows only draws the opaque and alpha test buckets
 					switch (node.mAlphaMode) {
 					case GLTFImporter::MeshNode::AlphaMode::Transparent:
 						builder.attachComponent<TransparentComponent>();
@@ -129,10 +132,12 @@ namespace GPUDriven {
 		}
 
 		void _discardScene(ECS& ecs, const ResourceManagers& resourceManagers, GPUScene& scene) {
-			scene.discard(resourceManagers);
-			if (auto sceneView = ecs.getComponent<GPUSceneComponent>()) {
-				ecs.removeEntity(std::get<0>(*sceneView));
+			auto sceneView = ecs.getComponent<GPUSceneComponent>();
+			if (!sceneView) {
+				return;
 			}
+			scene.discard(resourceManagers);
+			ecs.removeEntity(std::get<0>(*sceneView));
 			// Slots mean nothing without the buffer they point into
 			for (auto&& [entity, slot] : ecs.getView<ObjectSlotComponent>().each()) {
 				NEO_UNUSED(slot);
@@ -262,9 +267,7 @@ namespace GPUDriven {
 
 		const ECS::Entity lightEntity = std::get<0>(*ecs.getSingleView<MainLightComponent, CSMShadowMapComponent>());
 		const auto& params = std::get<1>(*ecs.cGetComponent<GPUDrivenParamsComponent>());
-		// The scene shows up a frame after the box is ticked, so keep using the ECS pipeline until then
-		const auto sceneView = ecs.cGetComponent<GPUSceneComponent>();
-		if (params.mGPUDriven && sceneView) {
+		if (const auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
 			const GPUSceneHandles& scene = std::get<1>(*sceneView).mHandles;
 			scatterObjects(renderPasses, scene.mObjects);
 			drawObjectShadows(renderPasses, resourceManagers, ecs, lightEntity, scene);
@@ -285,19 +288,6 @@ namespace GPUDriven {
 			drawObjects<TransparentComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 			drawObjects<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity, scene, drawCommands);
 		}
-		else {
-			// TODO - one call per pass component, once neo::drawCSMShadows and neo::drawForwardPBR handle DoubleSidedComponent and SingleSidedComponent internally
-			drawCSMShadows<OpaqueComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity, true);
-			drawCSMShadows<OpaqueComponent, DoubleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
-			drawCSMShadows<AlphaTestComponent, SingleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
-			drawCSMShadows<AlphaTestComponent, DoubleSidedComponent>(renderPasses, resourceManagers, ecs, lightEntity);
-			drawForwardPBR<OpaqueComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<OpaqueComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<AlphaTestComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<AlphaTestComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<TransparentComponent, SingleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-			drawForwardPBR<TransparentComponent, DoubleSidedComponent>(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
-		}
 
 		drawSkybox(renderPasses, sceneTargetHandle, viewport.mSize, cameraEntity);
 
@@ -316,18 +306,15 @@ namespace GPUDriven {
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {
 		if (auto paramsView = ecs.getComponent<GPUDrivenParamsComponent>()) {
 			auto& params = std::get<1>(*paramsView);
-			if (ImGui::Checkbox("GPU driven", &params.mGPUDriven)) {
-				// The entities stay either way. Only the GPU copy of them comes and goes
-				if (params.mGPUDriven) {
-					_createScene(ecs, resourceManagers, *mScene);
-				}
-				else {
-					_discardScene(ecs, resourceManagers, *mScene);
-				}
+			// TODO - Loader::loadGltfScene has no signal for completion to start building the GPUScene
+			// Remove this button once a reactive system updates the GPU buffers as entities and assets are created/destroyed/modified
+			if (ImGui::Button("Build GPU scene")) {
+				_discardScene(ecs, resourceManagers, *mScene);
+				_createScene(ecs, resourceManagers, *mScene);
 			}
 
 			// Fly out after ticking this to see what was culled
-			if (params.mGPUDriven && ImGui::Checkbox("Freeze culling", &params.mFreezeCulling) && params.mFreezeCulling) {
+			if (ImGui::Checkbox("Freeze culling", &params.mFreezeCulling) && params.mFreezeCulling) {
 				if (auto cameraView = ecs.getSingleView<MainCameraComponent, CameraComponent, SpatialComponent>()) {
 					auto&& [entity, _, camera, spatial] = *cameraView;
 					params.mFrozenCullPV = camera.getProj() * spatial.getView();

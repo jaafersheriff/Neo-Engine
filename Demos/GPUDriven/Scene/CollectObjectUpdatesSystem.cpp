@@ -19,7 +19,7 @@ namespace GPUDriven {
 	void CollectObjectUpdatesSystem::update(ECS& ecs, const ResourceManagers& resourceManagers) {
 		TRACY_ZONEN("CollectObjectUpdatesSystem");
 
-		// While GPU driven is off, flags just stay raised. Nothing is missed when it comes back on
+		// Until the scene is built, flags just stay raised. Nothing is missed when it is
 		auto sceneView = ecs.getComponent<GPUSceneComponent>();
 		if (!sceneView) {
 			return;
