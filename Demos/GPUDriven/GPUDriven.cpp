@@ -35,6 +35,7 @@
 #include "ECS/Systems/CameraSystems/CameraControllerSystem.hpp"
 #include "ECS/Systems/CameraSystems/CSMFittingSystem.hpp"
 
+#include "Renderer/RenderingSystems/BloomRenderer.hpp"
 #include "Renderer/RenderingSystems/CSMShadowRenderer.hpp"
 #include "Renderer/RenderingSystems/ForwardPBRRenderer.hpp"
 #include "Renderer/RenderingSystems/FXAARenderer.hpp"
@@ -267,8 +268,9 @@ namespace GPUDriven {
 			resourceManagers.mTextureManager
 		);
 		renderPasses.clear(outputTargetHandle, types::framebuffer::AttachmentBit::Color, glm::vec4(0.f, 0.f, 0.f, 1.f), "Clear Output");
+		const TextureHandle bloomResults = params.mDoBloom ? bloom(renderPasses, resourceManagers, viewport.mSize, sceneColor, params.mBloomParams) : sceneColor;
 		// FXAA finds edges by luma, so it runs on the tonemapped sRGB image rather than the linear HDR one
-		drawFXAA(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, sceneColor));
+		drawFXAA(renderPasses, outputTargetHandle, viewport.mSize, tonemap(renderPasses, resourceManagers, viewport.mSize, bloomResults));
 	}
 
 	void Demo::imGuiEditor(ECS& ecs, ResourceManagers& resourceManagers) {
@@ -290,6 +292,11 @@ namespace GPUDriven {
 					auto&& [entity, _, camera, spatial] = *cameraView;
 					params.mFrozenCullPV = camera.getProj() * spatial.getView();
 				}
+			}
+
+			ImGui::Checkbox("Bloom", &params.mDoBloom);
+			if (params.mDoBloom) {
+				params.mBloomParams.imguiEditor();
 			}
 		}
 		if (auto sceneView = ecs.cGetComponent<GPUSceneComponent>()) {
