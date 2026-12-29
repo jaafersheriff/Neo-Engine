@@ -16,7 +16,7 @@
 
 namespace neo {
 
-	void drawSkybox(
+	inline void drawSkybox(
 		RenderPasses& renderPasses,
 		const FramebufferHandle& outputTargetHandle,
 		const glm::uvec2& viewport,

@@ -1,3 +1,5 @@
+#include "color.glsl"
+
 in vec3 fragTex;
 
 #ifdef EQUIRECTANGULAR
@@ -26,6 +28,7 @@ void main() {
 #endif
 
 #ifndef HDR
-    color = linearToSrgb(color);
+    // color = linearToSrgb(color);
 #endif
+
 }

@@ -627,7 +627,7 @@ namespace neo {
 					NEO_FAIL("%s has required extensions", path.c_str());
 				}
 
-				const DecodedImages images = _decodeImages(model, std::filesystem::u8path(path).parent_path());
+				const DecodedImages images = _decodeImages(model, std::filesystem::u8path(path).parent_path()); // TODO - Loader should be responsible for dealing with all path-stitching via std::filesystem
 				_processNodes(path.c_str(), model.scenes[model.defaultScene].nodes, resourceManagers, model, images, baseTransform, ecs, meshOperator, cameraOperator);
 
 				NEO_LOG_I("Successfully imported %s", path.c_str());

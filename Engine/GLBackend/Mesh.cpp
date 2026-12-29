@@ -84,6 +84,7 @@ namespace neo {
 		glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer.vboID);
 
 		if (byteSize) {
+			// TODO - GLDevice::stats().mApproxVRAMUsage += byteSize;
 			glBufferData(GL_ARRAY_BUFFER, byteSize, buffer, GL_STATIC_DRAW);
 		}
 		glEnableVertexAttribArray(vertexBuffer.attribArray);

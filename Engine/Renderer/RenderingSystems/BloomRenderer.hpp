@@ -37,8 +37,9 @@ namespace neo {
 		glm::uvec2 baseDimension = dimension / glm::uvec2(2);
 		std::vector<TextureHandle> bloomTextures;
 		std::vector<FramebufferHandle> bloomTargets;
-		std::string textureName = "BloomTextureN";
-		std::string targetName = "BloomTargetN";
+		// Yikes
+		std::string textureName = "BloomTexture" + std::to_string(baseDimension.x) + "x" + std::to_string(baseDimension.y) + "_" + "N";
+		std::string targetName  = "BloomTarget" + std::to_string(baseDimension.x) + "x" + std::to_string(baseDimension.y) + "_" + "N";
 		for (int i = 0; i < parameters.mDownSampleSteps; i++) {
 			textureName.back() = static_cast<char>(static_cast<int>('0') + i);
 			targetName.back() = static_cast<char>(static_cast<int>('0') + i);

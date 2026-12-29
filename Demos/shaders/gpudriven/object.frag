@@ -107,7 +107,7 @@ void main() {
 	color.rgb = pbrColor.directDiffuse
 		+ pbrColor.directSpecular
 		+ calculateIndirectDiffuse(pbrMaterial.albedo, pbrMaterial.metalness, pbrLight.radiance, 0.003)
-		+ emissive * 3.f; // TODO - modify the assets, not this
+		+ emissive;
 	color.a = 1.0;
 #ifdef TRANSPARENT
 	color.a = albedo.a;

@@ -132,6 +132,9 @@ namespace neo {
 	void Framebuffer::clear(glm::vec4 clearColor, types::framebuffer::AttachmentBits clearFlags) const {
 		glDisable(GL_SCISSOR_TEST);
 		glClearColor(clearColor.r, clearColor.g, clearColor.b, clearColor.a);
+		if (clearFlags.mClearBits & static_cast<uint8_t>(types::framebuffer::AttachmentBit::Depth)) {
+			glDepthMask(GL_TRUE);
+		}
 		glClear(_getGLBufferBits(clearFlags));
 	}
 
